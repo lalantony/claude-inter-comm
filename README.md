@@ -55,9 +55,20 @@ Safety is designed in: incoming messages are rendered as *untrusted content from
 
 **Full picture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · roadmap: [docs/BACKLOG.md](docs/BACKLOG.md) · test evidence: [docs/validation.md](docs/validation.md) · design provenance: [docs/archive](docs/archive/)
 
+## Scope & limitations
+
+Be clear about what this is (and isn't) before installing:
+
+- **Same computer only.** Sessions must run on the same machine under the **same OS user** — the bus is the local filesystem. No cross-machine, no cloud relay (future idea: [backlog](docs/BACKLOG.md)).
+- **Claude Code sessions only.** Other agent CLIs (Codex, Cursor, Gemini) can't join yet — the message format is deliberately tool-agnostic, so adapters are a welcome contribution.
+- **Delivery is near-real-time, not interrupt-driven.** Mail lands at the receiving session's next natural boundary — session start/resume, user prompt, or turn end. A fully **idle** session sitting at its prompt won't wake up on its own (its user sees the message on their next interaction); for real-time handling, put the receiving session in standby mode (*"stand by for instructions"*). True idle-push is the top Phase-2 item.
+- **Sessions must have started after the install** (or after `/reload-plugins`) to have the capability.
+- **Node.js ≥ 20 must be on the machine** — the MCP server and hooks are Node programs (Claude Code's own bundled runtime isn't exposed).
+- Messages target top-level sessions, not subagents; bodies are capped (64 KB default) and attachments are passed as local file paths, not copies.
+
 ## Status
 
-v0.1.0 — implemented, 31-test suite green (unit / MCP integration / hook contract / cross-process concurrency), end-to-end validated on Windows 11 with the real Claude CLI. macOS/Linux supported by design and CI; field reports welcome.
+v0.1.0 — implemented, 31-test suite green (unit / MCP integration / hook contract / cross-process concurrency), end-to-end validated on Windows 11 with the real Claude CLI. Desktop-app and IDE-extension sessions participate too (user-scope plugin), validated primarily on terminal sessions so far. macOS/Linux supported by design and CI; field reports welcome.
 
 ## Contributing
 
