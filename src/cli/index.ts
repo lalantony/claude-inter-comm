@@ -1,4 +1,12 @@
-/** cic — human CLI escape hatch + npx-channel installer (secondary channel; plugin install is primary). */
+/**
+ * cic — the human CLI escape hatch (sessions/send/inbox/status/doctor/gc) plus
+ * the SECONDARY install channel for npm-native users. The primary channel is
+ * the Claude Code plugin (see README): plugin hooks merge at runtime and need
+ * no settings.json edits. This installer exists for users who prefer npx, and
+ * follows the config-surgery contract: timestamped backup, marker-based
+ * idempotent merge, and an uninstall that removes exactly our entries (never
+ * a blind backup restore, which would clobber edits made since install).
+ */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

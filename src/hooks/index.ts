@@ -1,8 +1,26 @@
 /**
  * Hook entry: `node dist/hook.js <sessionstart|userpromptsubmit|stop|sessionend>`
- * Contract (IMPLEMENTATION §5.2): always exit 0 with JSON on stdout; any internal
- * error → exit 0 with no output + one stderr line. A broken mailbox must never
- * break the user's session.
+ *
+ * This file IS the delivery ladder (docs/ARCHITECTURE.md): Claude Code invokes
+ * it at each natural boundary of a session, and it turns that boundary into a
+ * mail-delivery point by claiming unread envelopes and emitting them as hook
+ * output. Which event does what:
+ *
+ * - SessionStart  → register the session; migrate mail from a /clear
+ *                   predecessor; inject anything queued while it was away.
+ * - UserPromptSubmit → inject unread mail alongside whatever the user typed.
+ * - Stop          → "notify" mode (default): show the human a 📨 notice and
+ *                   leave the model undisturbed — the mail stays unread so the
+ *                   next prompt/check_inbox delivers it. "act" mode (opt-in per
+ *                   session, e.g. via standby): block the stop so the model
+ *                   handles the message immediately. One-shot by construction:
+ *                   Claude Code sets stop_hook_active on the continuation.
+ * - SessionEnd    → registry hygiene.
+ *
+ * Hard contract: always exit 0, JSON on stdout only, errors become a single
+ * stderr line. A broken mailbox must never break someone's session — and this
+ * runs on every turn boundary, so the no-mail fast path must stay trivially
+ * cheap (one readdir).
  */
 import fs from 'node:fs';
 import { renderEnvelope, Envelope } from '../core/envelope.js';

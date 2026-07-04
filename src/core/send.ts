@@ -1,3 +1,10 @@
+/**
+ * The send pipeline, shared by the MCP `send_message`/`reply`/`ack` tools and
+ * the CLI: resolve target → build envelope (thread depth from the parent when
+ * replying) → flow-control check → atomic write. Kept transport-agnostic so
+ * every entry point gets identical semantics and identical structured errors
+ * (unresolved targets return candidates the model can show the user).
+ */
 import { Attachment, createEnvelope, Envelope, Intent } from './envelope.js';
 import { deliverToInbox, FlowControlError, readMessage } from '../store/store.js';
 import { resolveTarget, ResolveErr, SessionInfo, liveSessions } from '../directory/directory.js';

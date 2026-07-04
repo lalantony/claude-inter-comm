@@ -1,68 +1,72 @@
 # claude-inter-comm
 
-**Message bus between Claude Code sessions on one machine.** Discover your running sessions, hand off summaries and instructions between them, and receive with push-style delivery — no daemon, no polling loops, Windows-first.
+**Message bus between Claude Code sessions on one machine.** Discover your running sessions, hand off summaries and instructions between them, receive with push-style delivery. No daemon, no polling, Windows-first, MIT.
 
 ```text
-Session A (repo 1)                          Session B (repo 2)
-"Send reviewer a summary of the     ──►     📨 arrives in B's context at its next
- auth fix and ask it to run the             turn boundary / prompt / resume —
- integration tests"                         B acts on it and replies back to A
+you, in session A (repo 1):            session B (repo 2), moments later:
+                                    ┌──────────────────────────────────────┐
+"Send reviewer a summary of the     │ 📨 from "session-a" — intent: act    │
+ auth fix and ask it to run the ──► │ Summary of auth fix… please run the  │
+ integration tests"                 │ integration tests and report back.   │
+                                    └──────────────────────────────────────┘
+                                        …B runs the tests, replies to A
 ```
 
-## How it works
+## Install (once per machine)
 
-- **Discovery** reads Claude Code's own live-session registry — every running session, by name, project folder, and idle/working status.
-- **Transport** is a durable maildir-style file mailbox under `~/.claude/inter-comm/` (atomic renames, crash-safe, human-inspectable). No ports, no daemon.
-- **Messages** are [CloudEvents 1.0](https://cloudevents.io/) JSON envelopes — a CNCF-standard format any tool can produce or consume.
-- **Delivery** rides Claude Code hooks: turn boundaries, prompt submits, and session starts become delivery points; a standby mode (`wait_for_message`) gives real-time pipelines.
-- **Safety**: incoming messages are rendered as *untrusted content from another agent* — the receiving session confirms with its user before destructive actions, and never auto-acts unless that session opted into standby. Rate limits, inbox caps, and a thread-depth loop-breaker bound agent-to-agent feedback.
-
-## Prerequisites
-
-- **Node.js ≥ 20** (`node --version`)
-- Claude Code ≥ 2.1.x
-
-## Install (plugin — recommended)
+> Prerequisite: **Node.js ≥ 20** (`node --version`) and Claude Code ≥ 2.1.x
 
 ```bash
-claude plugin marketplace add <org>/claude-inter-comm     # or a local path to this repo
+claude plugin marketplace add <github-user>/claude-inter-comm
 claude plugin install claude-inter-comm@claude-inter-comm
 ```
 
-Restart your sessions (or open new ones). That's it — machine-wide, every project.
+That's it — the plugin installs at user scope, so **every session in every project** on the machine gets the capability (sessions started after the install, or after `/reload-plugins`).
+
+<details>
+<summary>Installing from a local clone</summary>
+
+```bash
+git clone https://github.com/<github-user>/claude-inter-comm && cd claude-inter-comm
+npm install && npm run build
+claude plugin marketplace add .
+claude plugin install claude-inter-comm@claude-inter-comm
+```
+</details>
 
 ## Use
 
-Name your sessions so they're easy to target:
+Name your sessions so they're easy to target (`claude -n reviewer`, or `/rename` inside a session), then just talk:
 
-```bash
-claude -n reviewer      # or /rename inside a session
-```
-
-Then just talk:
-
-- *"Send reviewer a summary of this bug and ask it to write a failing test."*
-- *"Check my inter-comm inbox."* (also happens automatically — new mail is injected at the next delivery point, with a 📨 notice when the session is mid-conversation)
-- *"What other sessions are running?"*
-- *"Stand by for instructions from the other sessions."* (turns this session into a worker that handles incoming requests as they arrive)
+| You say | What happens |
+|---|---|
+| *"Send reviewer a summary of this bug and ask it to write a failing test."* | Composes a self-contained message, resolves the target, delivers it durably; you get a delivery status |
+| *"What other sessions are running?"* | Lists sessions by name, project folder, idle/working status |
+| *"Check my inter-comm inbox."* | Reads mail — though usually you won't need to ask: mail is injected automatically at the next session start, prompt, or turn end, with a 📨 notice |
+| *"Stand by for instructions from other sessions."* | Turns the session into a worker that handles incoming requests in near-real-time |
 
 CLI escape hatch: `npx claude-inter-comm sessions | send | doctor`.
 
-## Message envelope
+## How it works (30 seconds)
 
-CloudEvents 1.0 with documented extensions (`to`, `intent`, `replyto`, `expectsreply`, `threaddepth`) — see [DESIGN.md §5.2](DESIGN.md) and `schemas/`. `intent` is A2A-aligned: `fyi` | `act` | `ask`.
+Sending writes an immutable [CloudEvents 1.0](https://cloudevents.io/) envelope into the recipient's **maildir-style inbox** under `~/.claude/inter-comm/` (atomic rename = durable + exactly-once). Claude Code **hooks** deliver: at each natural boundary of the receiving session, a fast handler claims unread mail and injects it into context. Discovery reads Claude Code's own live-session registry. No daemon, no ports — the filesystem is the bus.
 
-## Docs
+Safety is designed in: incoming messages are rendered as *untrusted content from another agent* (the receiving session confirms with its user before destructive actions and never auto-acts unless that session opted into standby), and rate limits + inbox caps + a thread-depth loop-breaker bound agent-to-agent feedback.
 
-- [DESIGN.md](DESIGN.md) — architecture, C4 diagrams, 14 ADRs
-- [IMPLEMENTATION.md](IMPLEMENTATION.md) — cross-platform engineering, packaging, testing/CD, security
-- [RESEARCH.md](RESEARCH.md) — prior art, standards, build-vs-buy evidence
-- [docs/validation.md](docs/validation.md) — E2E and test evidence
+**Full picture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · roadmap: [docs/BACKLOG.md](docs/BACKLOG.md) · test evidence: [docs/validation.md](docs/validation.md) · design provenance: [docs/archive](docs/archive/)
 
-## Security model
+## Status
 
-Local-only; the trust boundary is your OS user account. No network listeners, no telemetry. Inbound message bodies are provenance-marked and treated as data, not user authority. See DESIGN.md §7.
+v0.1.0 — implemented, 31-test suite green (unit / MCP integration / hook contract / cross-process concurrency), end-to-end validated on Windows 11 with the real Claude CLI. macOS/Linux supported by design and CI; field reports welcome.
+
+## Contributing
+
+PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for setup (2 commands), architecture orientation, and the test bar. Good first issues live in [docs/BACKLOG.md](docs/BACKLOG.md).
+
+## Security
+
+Local-only; trust boundary is your OS user account. No network listeners, no telemetry. Report vulnerabilities per [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1,3 +1,16 @@
+/**
+ * The message envelope — a CloudEvents 1.0 event (CNCF standard) with
+ * claude-inter-comm extension attributes. Public contract:
+ * schemas/envelope.v1.schema.json.
+ *
+ * Why a standard envelope: contributors and other tools can produce/consume
+ * messages with any CloudEvents SDK, and a future relay can bridge to any
+ * broker without re-modeling. Two rules follow from the spec:
+ * - Envelopes are immutable facts — delivery state lives in the mailbox
+ *   directory structure (see store.ts), never inside the file.
+ * - Evolution happens through the reverse-DNS `type` suffix (…message.v2),
+ *   never by mutating v1 semantics.
+ */
 import { z } from 'zod';
 import { ulid, ULID_REGEX } from './ulid.js';
 

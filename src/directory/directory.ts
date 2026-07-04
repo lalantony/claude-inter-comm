@@ -1,3 +1,23 @@
+/**
+ * Session discovery and target resolution.
+ *
+ * Two sources, merged:
+ * 1. Claude Code's own live-session registry (~/.claude/sessions/<pid>.json) —
+ *    authoritative for what is running right now, including user-assigned
+ *    names and idle/working status. It's an undocumented format, so parsing
+ *    is deliberately tolerant (passthrough schema, skip-don't-fail) and
+ *    every entry is validated against a live PID before we trust it.
+ * 2. Our enrichment registry (~/.claude/inter-comm/registry/) — written by the
+ *    SessionStart hook. It remembers recently-ended sessions (so you can
+ *    queue mail to them), self-declared roles, delivery mode (notify/act),
+ *    and the pid→sessionId chain used for /clear continuity migration.
+ *
+ * Resolution philosophy (docs/ARCHITECTURE.md): resolve at SEND time, never
+ * cache — so /rename is picked up instantly. Never fuzzy-deliver: an
+ * ambiguous name returns candidates for the model to disambiguate with the
+ * user. Exact session IDs always deliver even when unknown, because replies
+ * must reach senders that exited after sending.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';

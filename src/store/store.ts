@@ -1,3 +1,24 @@
+/**
+ * The message store — a maildir-pattern mailbox on the local filesystem.
+ *
+ * Why maildir (and not SQLite / a daemon / a socket bus):
+ * - Multiple uncoordinated processes (every session's MCP server + every hook
+ *   invocation) read and write concurrently. `rename()` within one volume is
+ *   atomic on NTFS/APFS/ext4, so "which directory a file is in" becomes a
+ *   race-free state machine: tmp/ → new/ (sent) → cur/ (delivered) → done/ (acked).
+ * - Exactly-once delivery needs no locks: claiming = renaming new/→cur/.
+ *   Whoever wins the rename owns the message; losers get ENOENT and move on.
+ * - Files are debuggable (open the JSON), survive crashes, and need zero
+ *   lifecycle management — there is nothing to start, stop, or corrupt.
+ *
+ * Invariants this module must preserve (see docs/ARCHITECTURE.md):
+ * - Envelopes are immutable once written; state changes are directory moves.
+ * - tmp/ lives INSIDE each inbox so renames never cross volumes (EXDEV).
+ * - Nothing on the read/hook path ever throws for a malformed file — bad
+ *   envelopes are quarantined so one corrupt message can't wedge an inbox.
+ * - Flow control runs at write time so a runaway sender gets a structured
+ *   error immediately instead of flooding a recipient.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { Envelope, EnvelopeSchema, sessionIdFromUri } from '../core/envelope.js';

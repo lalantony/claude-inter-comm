@@ -1,4 +1,17 @@
-﻿import fs from 'node:fs';
+﻿/**
+ * The MCP tool surface — one stdio server per Claude Code session (spawned by
+ * the plugin's .mcp.json). All instances share state through the filesystem
+ * store; the session's identity arrives via CLAUDE_CODE_SESSION_ID.
+ *
+ * Conventions:
+ * - stdout is the JSON-RPC stream: log to stderr only.
+ * - Tool failures return { isError: true } with a structured payload (e.g.
+ *   resolution candidates) instead of throwing — the calling model is expected
+ *   to read the payload and self-correct or ask its user.
+ * - stdio transport is exempt from Claude Code's remote-MCP idle abort, which
+ *   is what makes the wait_for_message long-poll viable.
+ */
+import fs from 'node:fs';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';

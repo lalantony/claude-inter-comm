@@ -1,3 +1,10 @@
+/**
+ * Minimal ULID implementation (in-house to keep the zero-dependency rule).
+ * ULIDs give us three properties the store leans on: uniqueness without
+ * coordination between processes, lexicographic == chronological ordering
+ * (inbox claim order), and a timestamp embedded in the id itself — which is
+ * how rate-limit windows and retention GC work without any extra metadata.
+ */
 import { randomBytes } from 'node:crypto';
 
 const ENCODING = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32

@@ -1,3 +1,9 @@
+/**
+ * User configuration (~/.claude/inter-comm/config.json), zod-validated with
+ * defaults applied field-by-field — a missing or partially-invalid file never
+ * blocks the bus. Every limit here is a product decision documented in
+ * docs/ARCHITECTURE.md (flow control, injection budget, delivery policy).
+ */
 import fs from 'node:fs';
 import { z } from 'zod';
 import { configPath } from '../platform/paths.js';

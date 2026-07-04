@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  plugin-validate:
+    name: plugin manifest sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Manifests must stay parseable and version-locked (plugin users only get
+      # updates when plugin.json's version bumps — drift here breaks releases).
+      - run: |
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const plugin = JSON.parse(fs.readFileSync('.claude-plugin/plugin.json', 'utf8'));
+            JSON.parse(fs.readFileSync('.claude-plugin/marketplace.json', 'utf8'));
+            JSON.parse(fs.readFileSync('plugin/.mcp.json', 'utf8'));
+            JSON.parse(fs.readFileSync('plugin/hooks/hooks.json', 'utf8'));
+            if (pkg.version !== plugin.version) {
+              console.error('version drift: package.json=' + pkg.version + ' plugin.json=' + plugin.version);
+              process.exit(1);
+            }
+            console.log('manifests OK, version ' + pkg.version);
+          "
