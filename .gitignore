@@ -1,5 +1,8 @@
 node_modules/
-dist/
+# dist/ is committed deliberately: git-based plugin installs clone this repo
+# as-is and must find prebuilt bundles (see docs/BACKLOG.md for the planned
+# release-branch refinement). Rebuild with `npm run build` before committing
+# changes that touch src/.
 *.tsbuildinfo
 .vitest/
 coverage/

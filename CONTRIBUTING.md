@@ -47,6 +47,8 @@ Every PR needs tests. The suite layers (all in `test/`):
 
 `npm run typecheck` must pass; CI runs the matrix on ubuntu/windows/macos.
 
+> **Note:** `dist/` is committed (git-based plugin installs need prebuilt bundles). If your PR touches `src/`, run `npm run build` and include the updated `dist/` in the same commit — CI will catch drift.
+
 ## PR flow
 
 1. Open or claim an issue first for anything non-trivial ([docs/BACKLOG.md](docs/BACKLOG.md) is the roadmap).
