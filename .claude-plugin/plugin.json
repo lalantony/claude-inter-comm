@@ -1,0 +1,12 @@
+{
+  "name": "claude-inter-comm",
+  "displayName": "Inter-Comm — session-to-session messaging",
+  "version": "0.1.0",
+  "description": "Send messages between Claude Code sessions on this machine: discover running sessions, hand off summaries and instructions, receive with push-style delivery. Windows-first, no daemon.",
+  "author": { "name": "claude-inter-comm contributors" },
+  "license": "MIT",
+  "keywords": ["inter-session", "messaging", "mcp", "agent-communication"],
+  "hooks": "./plugin/hooks/hooks.json",
+  "mcpServers": "./plugin/.mcp.json",
+  "skills": "./plugin/skills"
+}

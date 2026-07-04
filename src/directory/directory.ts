@@ -1,0 +1,193 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { canonicalName, namesMatch } from '../platform/canonical.js';
+import { nativeSessionsDir, registryDir } from '../platform/paths.js';
+import { pidAlive } from '../platform/proc.js';
+
+/** Version-tolerant adapter over Claude Code's native live-session registry (ADR-004). */
+const NativeSessionSchema = z
+  .object({
+    pid: z.number().int(),
+    sessionId: z.string().uuid(),
+    cwd: z.string(),
+    startedAt: z.number().optional(),
+    version: z.string().optional(),
+    kind: z.string().optional(),
+    entrypoint: z.string().optional(),
+    name: z.string().optional(),
+    status: z.string().optional(),
+  })
+  .passthrough();
+
+export interface SessionInfo {
+  sessionId: string;
+  name?: string | undefined;
+  cwd: string;
+  pid?: number | undefined;
+  status: 'idle' | 'working' | 'offline' | 'unknown';
+  live: boolean;
+  role?: string | undefined;
+  description?: string | undefined;
+  lastSeenAt?: string | undefined;
+}
+
+const RegistryEntrySchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    pid: z.number().int().optional(),
+    name: z.string().optional(),
+    cwd: z.string().optional(),
+    role: z.string().optional(),
+    description: z.string().optional(),
+    mode: z.enum(['notify', 'act']).optional(),
+    lastSeenAt: z.string().optional(),
+    endedAt: z.string().optional(),
+    supersededBy: z.string().optional(),
+    lastNotifiedMsgId: z.string().optional(),
+  })
+  .passthrough();
+
+export type RegistryEntry = z.infer<typeof RegistryEntrySchema>;
+
+export function liveSessions(): SessionInfo[] {
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(nativeSessionsDir()).filter((f) => f.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  const out: SessionInfo[] = [];
+  for (const f of files) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(nativeSessionsDir(), f), 'utf8'));
+      const s = NativeSessionSchema.parse(raw);
+      if (!pidAlive(s.pid)) continue;
+      out.push({
+        sessionId: s.sessionId,
+        name: s.name,
+        cwd: s.cwd,
+        pid: s.pid,
+        status: s.status === 'idle' ? 'idle' : s.status ? 'working' : 'unknown',
+        live: true,
+      });
+    } catch {
+      /* skip malformed/foreign entries — never fail discovery */
+    }
+  }
+  return out;
+}
+
+export function readRegistry(): RegistryEntry[] {
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(registryDir()).filter((f) => f.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  const out: RegistryEntry[] = [];
+  for (const f of files) {
+    try {
+      out.push(RegistryEntrySchema.parse(JSON.parse(fs.readFileSync(path.join(registryDir(), f), 'utf8'))));
+    } catch {
+      /* skip */
+    }
+  }
+  return out;
+}
+
+export function readRegistryEntry(sessionId: string): RegistryEntry | null {
+  try {
+    return RegistryEntrySchema.parse(
+      JSON.parse(fs.readFileSync(path.join(registryDir(), `${sessionId}.json`), 'utf8')),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function upsertRegistry(entry: Partial<RegistryEntry> & { sessionId: string }): RegistryEntry {
+  fs.mkdirSync(registryDir(), { recursive: true });
+  const existing = readRegistryEntry(entry.sessionId) ?? { sessionId: entry.sessionId };
+  const merged = { ...existing, ...entry, lastSeenAt: new Date().toISOString() };
+  fs.writeFileSync(path.join(registryDir(), `${entry.sessionId}.json`), JSON.stringify(merged, null, 2));
+  return RegistryEntrySchema.parse(merged);
+}
+
+/** Live + recently-seen sessions, live wins on conflict; caller excluded. */
+export function listSessions(callerSessionId?: string): SessionInfo[] {
+  const live = liveSessions();
+  const liveIds = new Set(live.map((s) => s.sessionId));
+  const enrichment = new Map(readRegistry().map((r) => [r.sessionId, r]));
+
+  const merged: SessionInfo[] = live.map((s) => {
+    const r = enrichment.get(s.sessionId);
+    return { ...s, role: r?.role, description: r?.description, lastSeenAt: r?.lastSeenAt };
+  });
+
+  for (const r of readRegistry()) {
+    if (liveIds.has(r.sessionId) || r.supersededBy) continue;
+    merged.push({
+      sessionId: r.sessionId,
+      name: r.name,
+      cwd: r.cwd ?? '',
+      status: 'offline',
+      live: false,
+      role: r.role,
+      description: r.description,
+      lastSeenAt: r.lastSeenAt,
+    });
+  }
+
+  return merged
+    .filter((s) => s.sessionId !== callerSessionId)
+    .sort((a, b) => Number(b.live) - Number(a.live) || (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''));
+}
+
+export interface ResolveOk {
+  ok: true;
+  session: SessionInfo;
+}
+export interface ResolveErr {
+  ok: false;
+  reason: 'ambiguous' | 'not_found';
+  candidates: SessionInfo[];
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolution order (DESIGN §5.3.1): sessionId/URI → live name → registry name →
+ * cwd/path suffix. Always resolved at send time; never fuzzy-deliver.
+ */
+export function resolveTarget(to: string, callerSessionId?: string): ResolveOk | ResolveErr {
+  const sessions = listSessions(callerSessionId);
+  const raw = to.startsWith('claude-code://session/') ? to.slice('claude-code://session/'.length) : to;
+
+  if (UUID_RE.test(raw)) {
+    const hit = sessions.find((s) => s.sessionId.toLowerCase() === raw.toLowerCase());
+    if (hit) return { ok: true, session: hit };
+    // Unknown but syntactically valid session id: allow queue-to-unknown only if a mailbox concept applies — reject with candidates instead.
+    return { ok: false, reason: 'not_found', candidates: sessions.slice(0, 5) };
+  }
+
+  const byName = sessions.filter((s) => s.name && namesMatch(s.name, raw));
+  const liveByName = byName.filter((s) => s.live);
+  const namePool = liveByName.length > 0 ? liveByName : byName;
+  if (namePool.length === 1) return { ok: true, session: namePool[0] as SessionInfo };
+  if (namePool.length > 1) return { ok: false, reason: 'ambiguous', candidates: namePool };
+
+  const canonRaw = canonicalName(raw);
+  const byCwd = sessions.filter((s) => {
+    if (!s.cwd) return false;
+    const norm = s.cwd.replace(/\\/g, '/').toLowerCase();
+    const target = raw.replace(/\\/g, '/').toLowerCase();
+    return norm === target || norm.endsWith('/' + target) || canonicalName(path.basename(norm)) === canonRaw;
+  });
+  const liveByCwd = byCwd.filter((s) => s.live);
+  const cwdPool = liveByCwd.length > 0 ? liveByCwd : byCwd;
+  if (cwdPool.length === 1) return { ok: true, session: cwdPool[0] as SessionInfo };
+  if (cwdPool.length > 1) return { ok: false, reason: 'ambiguous', candidates: cwdPool };
+
+  return { ok: false, reason: 'not_found', candidates: sessions.slice(0, 5) };
+}

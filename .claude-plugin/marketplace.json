@@ -1,0 +1,11 @@
+{
+  "name": "claude-inter-comm",
+  "owner": { "name": "claude-inter-comm contributors" },
+  "plugins": [
+    {
+      "name": "claude-inter-comm",
+      "source": "./",
+      "description": "Message bus between Claude Code sessions on one machine — discover, send, receive, reply."
+    }
+  ]
+}
