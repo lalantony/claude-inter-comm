@@ -167,8 +167,12 @@ export function resolveTarget(to: string, callerSessionId?: string): ResolveOk |
   if (UUID_RE.test(raw)) {
     const hit = sessions.find((s) => s.sessionId.toLowerCase() === raw.toLowerCase());
     if (hit) return { ok: true, session: hit };
-    // Unknown but syntactically valid session id: allow queue-to-unknown only if a mailbox concept applies — reject with candidates instead.
-    return { ok: false, reason: 'not_found', candidates: sessions.slice(0, 5) };
+    // Exact session IDs always deliver (queued): replies must reach senders that
+    // have since exited or were never registered; stale queues are GC'd by retention.
+    return {
+      ok: true,
+      session: { sessionId: raw.toLowerCase(), cwd: '', status: 'offline', live: false },
+    };
   }
 
   const byName = sessions.filter((s) => s.name && namesMatch(s.name, raw));
