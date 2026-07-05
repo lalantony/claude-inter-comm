@@ -73,6 +73,8 @@ The atomic `new/ → cur/` rename is also the **exactly-once guarantee**: severa
 
 ## Components → source map
 
+Naming, once: **`claude-inter-comm`** is the project/plugin/marketplace name, **`intercomm`** is the MCP server (and skill) it registers, **`cic`** is the CLI binary, and **`~/.claude/inter-comm/`** is the data directory.
+
 | Component | Source | Built artifact |
 |---|---|---|
 | Message store (maildir, flow control, GC, migration) | `src/store/` | bundled into all three |
@@ -112,11 +114,11 @@ Two product rules encode the trust model:
 1. **Notify, don't hijack** — a message from another session never silently commandeers a session a human is driving. Act-mode is per-session opt-in.
 2. **Messages are untrusted input** — every injection is wrapped with provenance and the instruction to confirm destructive actions with the local user.
 
-## Flow control (all enforced at write time, structured errors to the sender)
+## Flow control (checked at write time — advisory under concurrent senders — with structured errors to the sender)
 
 Rate limit per **sender→recipient pair** (default 20 msgs / 5 min), unread cap per inbox (50), body cap (64 KB), `threaddepth` loop breaker (replies deeper than 10 are rejected). Computed from the mailbox itself — the ULID in each filename carries its send time, so no extra state is needed.
 
-On the receiving side there is also an **injection budget**: each hook injection carries at most 5 envelopes / 8 KB; anything beyond that is summarized with a pointer to `check_inbox`, so a full inbox can never flood the receiving session's context window. All limits are user-configurable in `~/.claude/inter-comm/config.json`.
+On the receiving side there is also an **injection budget**: each hook injection claims at most 5 messages (the rest stay unread and arrive at the next delivery point), and past 8 KB a claimed message degrades to a one-line summary readable via `check_inbox` — so a full inbox can never flood the receiving session's context window, and no message can become invisible. All limits are user-configurable in `~/.claude/inter-comm/config.json`.
 
 ## Session identity & continuity
 

@@ -16,5 +16,7 @@ export default defineConfig({
   splitting: false,
   // Bundle everything (zero runtime node_modules — required for the plugin channel).
   noExternal: [/.*/],
-  banner: ({ format }) => ({ js: '#!/usr/bin/env node' }),
+  // Shebang is only meaningful for cli.js (the bin entry); harmless on the
+  // other bundles, which are always invoked as `node <file>`.
+  banner: () => ({ js: '#!/usr/bin/env node' }),
 });

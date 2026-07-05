@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { canonicalName, namesMatch } from '../platform/canonical.js';
 import { nativeSessionsDir, registryDir } from '../platform/paths.js';
 import { pidAlive } from '../platform/proc.js';
+import { writeFileAtomicSync } from '../platform/retry-fs.js';
 
 /** Version-tolerant adapter over Claude Code's native live-session registry (ADR-004). */
 const NativeSessionSchema = z
@@ -129,23 +130,27 @@ export function readRegistryEntry(sessionId: string): RegistryEntry | null {
 export function upsertRegistry(entry: Partial<RegistryEntry> & { sessionId: string }): RegistryEntry {
   fs.mkdirSync(registryDir(), { recursive: true });
   const existing = readRegistryEntry(entry.sessionId) ?? { sessionId: entry.sessionId };
-  const merged = { ...existing, ...entry, lastSeenAt: new Date().toISOString() };
-  fs.writeFileSync(path.join(registryDir(), `${entry.sessionId}.json`), JSON.stringify(merged, null, 2));
-  return RegistryEntrySchema.parse(merged);
+  // Validate before persisting, and write atomically (tmp+rename with the
+  // Windows retry) — hook and MCP-server processes upsert concurrently, and a
+  // torn registry file would silently drop fields like supersededBy.
+  const merged = RegistryEntrySchema.parse({ ...existing, ...entry, lastSeenAt: new Date().toISOString() });
+  writeFileAtomicSync(path.join(registryDir(), `${entry.sessionId}.json`), JSON.stringify(merged, null, 2), registryDir());
+  return merged;
 }
 
 /** Live + recently-seen sessions, live wins on conflict; caller excluded. */
 export function listSessions(callerSessionId?: string): SessionInfo[] {
   const live = liveSessions();
   const liveIds = new Set(live.map((s) => s.sessionId));
-  const enrichment = new Map(readRegistry().map((r) => [r.sessionId, r]));
+  const registry = readRegistry();
+  const enrichment = new Map(registry.map((r) => [r.sessionId, r]));
 
   const merged: SessionInfo[] = live.map((s) => {
     const r = enrichment.get(s.sessionId);
     return { ...s, role: r?.role, description: r?.description, lastSeenAt: r?.lastSeenAt };
   });
 
-  for (const r of readRegistry()) {
+  for (const r of registry) {
     if (liveIds.has(r.sessionId) || r.supersededBy) continue;
     merged.push({
       sessionId: r.sessionId,

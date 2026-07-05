@@ -22,7 +22,6 @@
  * runs on every turn boundary, so the no-mail fast path must stay trivially
  * cheap (one readdir).
  */
-import fs from 'node:fs';
 import { renderEnvelope, Envelope } from '../core/envelope.js';
 import { loadConfig } from '../core/config.js';
 import { claimUnread, countUnread, migrateInbox, peekUnread } from '../store/store.js';
@@ -53,22 +52,41 @@ function emit(json: unknown): void {
   process.stdout.write(JSON.stringify(json));
 }
 
-/** Injection budget (DESIGN §5.4.1): ≤ maxMessages / maxKB per injection; overflow summarized. */
-function renderBudgeted(envelopes: Envelope[], remaining: number): string {
+/** How many messages a single injection may claim (the rest stay unread in new/). */
+function claimBudget(): number {
+  return loadConfig().injectionBudget.maxMessages;
+}
+
+/**
+ * Injection budget: every CLAIMED message is rendered (over the byte budget it
+ * degrades to a one-line summary rather than disappearing — a claimed message
+ * must never be invisible); messages beyond the claim budget stay in new/ and
+ * arrive at the next delivery point.
+ */
+function renderBudgeted(envelopes: Envelope[], remainingUnread: number): string {
   const cfg = loadConfig();
+  const maxBytes = cfg.injectionBudget.maxKB * 1024;
   const parts: string[] = [];
   let bytes = 0;
-  let shown = 0;
   for (const env of envelopes) {
-    if (shown >= cfg.injectionBudget.maxMessages) break;
     const rendered = renderEnvelope(env);
-    if (bytes + rendered.length > cfg.injectionBudget.maxKB * 1024 && shown > 0) break;
+    const size = Buffer.byteLength(rendered, 'utf8');
+    if (bytes + size > maxBytes && parts.length > 0) {
+      const from = env.data.from.name ?? env.data.from.sessionId.slice(0, 8);
+      parts.push(
+        `📨 ${env.id} from "${from}" — ${env.subject.replace(/[\r\n]+/g, ' ')} ` +
+          `(delivered but too large for this injection — read it with check_inbox unread_only:false)`,
+      );
+      continue;
+    }
     parts.push(rendered);
-    bytes += rendered.length;
-    shown++;
+    bytes += size;
   }
-  const overflow = envelopes.length - shown + remaining;
-  if (overflow > 0) parts.push(`…plus ${overflow} more message(s) — use the intercomm check_inbox tool to read them.`);
+  if (remainingUnread > 0) {
+    parts.push(
+      `…plus ${remainingUnread} more unread message(s) — they arrive at the next delivery point, or read them now via the intercomm check_inbox tool.`,
+    );
+  }
   return parts.join('\n\n---\n\n');
 }
 
@@ -93,7 +111,7 @@ function handleSessionStart(input: HookInput): void {
     }
   }
 
-  const claimed = claimUnread(sid);
+  const claimed = claimUnread(sid, claimBudget());
   if (claimed.envelopes.length === 0) return emit({});
   emit({
     hookSpecificOutput: {
@@ -106,7 +124,7 @@ function handleSessionStart(input: HookInput): void {
 function handleUserPromptSubmit(input: HookInput): void {
   const sid = input.session_id;
   if (countUnread(sid) === 0) return emit({});
-  const claimed = claimUnread(sid);
+  const claimed = claimUnread(sid, claimBudget());
   if (claimed.envelopes.length === 0) return emit({});
   emit({
     hookSpecificOutput: {
@@ -126,7 +144,7 @@ function handleStop(input: HookInput): void {
   const mode = entry?.mode ?? loadConfig().stopHookMode;
 
   if (mode === 'act') {
-    const claimed = claimUnread(sid);
+    const claimed = claimUnread(sid, claimBudget());
     if (claimed.envelopes.length === 0) return emit({});
     emit({
       decision: 'block',

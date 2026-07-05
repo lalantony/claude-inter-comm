@@ -1,4 +1,10 @@
-/** PID liveness (verified reliable on Windows — IMPLEMENTATION §4.3). */
+/**
+ * PID liveness. Note this answers "is *some* process alive at this pid" —
+ * PIDs get recycled (aggressively on Windows), so a stale registry entry can
+ * match an unrelated process. Acceptable for discovery (worst case a dead
+ * session shows as live until its registry file is superseded); anything
+ * stronger would need process start-time comparison.
+ */
 export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);

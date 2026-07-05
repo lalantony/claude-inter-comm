@@ -5,6 +5,12 @@
   "type": "module",
   "license": "MIT",
   "author": "Lal Antony",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/<github-user>/claude-inter-comm.git"
+  },
+  "bugs": "https://github.com/<github-user>/claude-inter-comm/issues",
+  "homepage": "https://github.com/<github-user>/claude-inter-comm#readme",
   "engines": {
     "node": ">=20"
   },
@@ -22,9 +28,10 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src test"
+    "prepack": "npm run build"
   },
   "keywords": [
     "claude-code",

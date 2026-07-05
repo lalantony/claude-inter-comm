@@ -31,8 +31,13 @@ function print(o: unknown): void {
 }
 
 function hookCommand(event: string): string {
+  // The trailing marker identifies our entries for idempotent merge/uninstall.
+  // It rides as a shell comment (bash) or an extra argv element (cmd.exe) —
+  // either way the hook binary ignores everything after the event name.
   return `node "${path.join(distDir, 'hook.js')}" ${event} #${HOOK_MARKER}`;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const HOOK_EVENTS: Record<string, string> = {
   SessionStart: 'sessionstart',
@@ -55,26 +60,38 @@ function cmdSend(): void {
   const to = arg('--to');
   const subject = arg('--subject') ?? '(no subject)';
   const body = arg('--body');
-  if (!to || !body) {
-    print('Usage: cic send --to <name|sessionId|repo> --body "..." [--subject "..."] [--intent fyi|act|ask] [--from <sessionId>]');
+  const intent = arg('--intent') ?? 'fyi';
+  const usage =
+    'Usage: cic send --to <name|sessionId|repo> --body "..." [--subject "..."] [--intent fyi|act|ask] [--from <sessionId>]';
+  if (!to || !body || !['fyi', 'act', 'ask'].includes(intent)) {
+    print(usage);
     process.exitCode = 2;
     return;
   }
-  const fromSid = arg('--from') ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '00000000-0000-4000-8000-000000000000'; // CLI sender pseudo-id
-  const result = sendMessage(senderIdentity(fromSid), {
-    to,
-    subject,
-    body,
-    intent: (arg('--intent') as 'fyi' | 'act' | 'ask' | undefined) ?? 'fyi',
-  });
-  print(result);
-  if (!result.ok) process.exitCode = 1;
+  // Sends without --from use a fixed nil-style pseudo-identity: the message
+  // delivers normally, but replies/acks route to a mailbox no live session
+  // reads (inspect with `cic inbox --session 00000000-...`). Human CLI sends
+  // are effectively fire-and-forget unless --from names a real session.
+  const fromSid = arg('--from') ?? process.env['CLAUDE_CODE_SESSION_ID'] ?? '00000000-0000-4000-8000-000000000000';
+  if (!UUID_RE.test(fromSid)) {
+    print(`--from must be a session UUID. ${usage}`);
+    process.exitCode = 2;
+    return;
+  }
+  try {
+    const result = sendMessage(senderIdentity(fromSid), { to, subject, body, intent: intent as 'fyi' | 'act' | 'ask' });
+    print(result);
+    if (!result.ok) process.exitCode = 1;
+  } catch (err) {
+    print(`Send failed: ${(err as Error).message}`);
+    process.exitCode = 1;
+  }
 }
 
 function cmdInbox(): void {
   const sid = arg('--session') ?? process.env['CLAUDE_CODE_SESSION_ID'];
-  if (!sid) {
-    print('Usage: cic inbox --session <sessionId>');
+  if (!sid || !UUID_RE.test(sid)) {
+    print('Usage: cic inbox --session <sessionId (UUID)>');
     process.exitCode = 2;
     return;
   }
@@ -130,11 +147,15 @@ function cmdDoctor(): void {
   try {
     hooksInstalled = fs.readFileSync(settings, 'utf8').includes(HOOK_MARKER);
   } catch { /* absent */ }
-  checks.push(['hooks wired (settings.json or plugin)', true, hooksInstalled ? 'settings.json (npx channel)' : 'not in settings.json — fine if installed as plugin']);
   loadConfig();
-  checks.push(['config loads', true, 'defaults applied where missing']);
 
   for (const [name, okc, detail] of checks) console.log(`${okc ? '✅' : '❌'} ${name} — ${detail}`);
+  // Informational (not pass/fail): we can't see plugin-managed hooks from here.
+  console.log(
+    hooksInstalled
+      ? 'ℹ️ hooks: wired via settings.json (npx channel)'
+      : 'ℹ️ hooks: not in settings.json — expected when installed as a plugin (plugin hooks are managed by Claude Code)',
+  );
   console.log('\nLive sessions visible:');
   cmdSessions();
   if (checks.some(([, okc]) => !okc)) process.exitCode = 1;
@@ -147,10 +168,16 @@ function cmdInstall(): void {
   const settingsPath = path.join(claudeHome(), 'settings.json');
   let settings: SettingsShape = {};
   if (fs.existsSync(settingsPath)) {
+    try {
+      settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as SettingsShape;
+    } catch (err) {
+      console.error(`Cannot parse ${settingsPath} (${(err as Error).message}) — fix it and re-run. Nothing was changed.`);
+      process.exitCode = 1;
+      return;
+    }
     const backup = `${settingsPath}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`;
     fs.copyFileSync(settingsPath, backup);
     console.log(`Backup: ${backup}`);
-    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as SettingsShape;
   }
   settings.hooks = settings.hooks ?? {};
   for (const [event, sub] of Object.entries(HOOK_EVENTS)) {

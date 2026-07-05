@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
@@ -26,6 +30,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      # dist/ is committed (git-based plugin installs run it as-is) — fail if
+      # a PR changed src/ without rebuilding, so shipped bundles can't drift.
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: git diff --exit-code dist/
       - run: npm test
 
   plugin-validate:

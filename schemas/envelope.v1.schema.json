@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/claude-inter-comm/claude-inter-comm/blob/main/schemas/envelope.v1.schema.json",
+  "$id": "urn:claude-inter-comm:envelope:v1",
   "title": "claude-inter-comm envelope v1",
   "description": "A message between Claude Code sessions: a CloudEvents 1.0 event with claude-inter-comm extension attributes. Delivery/ack state is carried by mailbox directory location (maildir), never inside the event — envelopes are immutable.",
   "type": "object",
@@ -82,8 +82,7 @@
             "required": ["path"],
             "properties": {
               "path": { "type": "string", "description": "Local file path — attachments are references, not copies" },
-              "note": { "type": "string" },
-              "managed": { "type": "boolean", "description": "true = lives in the store's blobs dir and is GC'd with the message" }
+              "note": { "type": "string" }
             }
           }
         }

@@ -13,7 +13,7 @@ import { fileURLToPath } from "url";
 import { execFileSync } from "child_process";
 
 // src/directory/directory.ts
-import fs from "fs";
+import fs2 from "fs";
 import path2 from "path";
 
 // node_modules/zod/v3/external.js
@@ -4115,6 +4115,40 @@ function pidAlive(pid) {
   }
 }
 
+// src/platform/retry-fs.ts
+import fs from "fs";
+var RETRYABLE = /* @__PURE__ */ new Set(["EPERM", "EACCES", "EBUSY"]);
+var MAX_BUDGET_MS = 5e3;
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+function withRetrySync(op) {
+  const start = Date.now();
+  let delay = 10;
+  for (; ; ) {
+    try {
+      return op();
+    } catch (err) {
+      const code = err.code ?? "";
+      if (!RETRYABLE.has(code) || Date.now() - start > MAX_BUDGET_MS) throw err;
+      sleep(delay);
+      delay = Math.min(delay * 2, 100);
+    }
+  }
+}
+function renameSync(from, to) {
+  withRetrySync(() => fs.renameSync(from, to));
+}
+function unlinkSync(file) {
+  withRetrySync(() => fs.unlinkSync(file));
+}
+function writeFileAtomicSync(finalPath, content, tmpDir) {
+  const tmpName = `${finalPath.split(/[\\/]/).pop()}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${tmpDir}/${tmpName}`;
+  fs.writeFileSync(tmpPath, content, "utf8");
+  renameSync(tmpPath, finalPath);
+}
+
 // src/directory/directory.ts
 var NativeSessionSchema = external_exports.object({
   pid: external_exports.number().int(),
@@ -4143,14 +4177,14 @@ var RegistryEntrySchema = external_exports.object({
 function liveSessions() {
   let files = [];
   try {
-    files = fs.readdirSync(nativeSessionsDir()).filter((f) => f.endsWith(".json"));
+    files = fs2.readdirSync(nativeSessionsDir()).filter((f) => f.endsWith(".json"));
   } catch {
     return [];
   }
   const out = [];
   for (const f of files) {
     try {
-      const raw = JSON.parse(fs.readFileSync(path2.join(nativeSessionsDir(), f), "utf8"));
+      const raw = JSON.parse(fs2.readFileSync(path2.join(nativeSessionsDir(), f), "utf8"));
       const s = NativeSessionSchema.parse(raw);
       if (!pidAlive(s.pid)) continue;
       out.push({
@@ -4169,14 +4203,14 @@ function liveSessions() {
 function readRegistry() {
   let files = [];
   try {
-    files = fs.readdirSync(registryDir()).filter((f) => f.endsWith(".json"));
+    files = fs2.readdirSync(registryDir()).filter((f) => f.endsWith(".json"));
   } catch {
     return [];
   }
   const out = [];
   for (const f of files) {
     try {
-      out.push(RegistryEntrySchema.parse(JSON.parse(fs.readFileSync(path2.join(registryDir(), f), "utf8"))));
+      out.push(RegistryEntrySchema.parse(JSON.parse(fs2.readFileSync(path2.join(registryDir(), f), "utf8"))));
     } catch {
     }
   }
@@ -4185,12 +4219,13 @@ function readRegistry() {
 function listSessions(callerSessionId) {
   const live = liveSessions();
   const liveIds = new Set(live.map((s) => s.sessionId));
-  const enrichment = new Map(readRegistry().map((r) => [r.sessionId, r]));
+  const registry = readRegistry();
+  const enrichment = new Map(registry.map((r) => [r.sessionId, r]));
   const merged = live.map((s) => {
     const r = enrichment.get(s.sessionId);
     return { ...s, role: r?.role, description: r?.description, lastSeenAt: r?.lastSeenAt };
   });
-  for (const r of readRegistry()) {
+  for (const r of registry) {
     if (liveIds.has(r.sessionId) || r.supersededBy) continue;
     merged.push({
       sessionId: r.sessionId,
@@ -4276,10 +4311,9 @@ var SESSION_URI_PREFIX = "claude-code://session/";
 var IntentSchema = external_exports.enum(["fyi", "act", "ask"]);
 var AttachmentSchema = external_exports.object({
   path: external_exports.string().min(1),
-  note: external_exports.string().optional(),
-  managed: external_exports.boolean().optional()
-  // true = lives in our blobs dir, GC'd with the message
+  note: external_exports.string().optional()
 });
+var SESSION_URI_REGEX = /^claude-code:\/\/session\/[0-9a-fA-F-]{36}$/;
 var EnvelopeDataSchema = external_exports.object({
   from: external_exports.object({
     sessionId: external_exports.string().uuid(),
@@ -4293,7 +4327,7 @@ var EnvelopeDataSchema = external_exports.object({
 var EnvelopeSchema = external_exports.object({
   specversion: external_exports.literal("1.0"),
   id: external_exports.string().regex(ULID_REGEX),
-  source: external_exports.string().startsWith(SESSION_URI_PREFIX),
+  source: external_exports.string().regex(SESSION_URI_REGEX),
   type: external_exports.enum([
     `${EVENT_TYPE_PREFIX}message.v1`,
     `${EVENT_TYPE_PREFIX}reply.v1`,
@@ -4302,7 +4336,7 @@ var EnvelopeSchema = external_exports.object({
   subject: external_exports.string().max(300),
   time: external_exports.string().datetime(),
   datacontenttype: external_exports.literal("application/json"),
-  to: external_exports.string().startsWith(SESSION_URI_PREFIX),
+  to: external_exports.string().regex(SESSION_URI_REGEX),
   intent: IntentSchema,
   replyto: external_exports.string().regex(ULID_REGEX).nullable(),
   expectsreply: external_exports.boolean(),
@@ -4347,65 +4381,48 @@ import fs4 from "fs";
 import path3 from "path";
 
 // src/core/config.ts
-import fs2 from "fs";
+import fs3 from "fs";
 var ConfigSchema = external_exports.object({
   v: external_exports.number().int().default(1),
-  toastNotifications: external_exports.boolean().default(true),
+  // Reserved for the planned wake feature (docs/BACKLOG.md) so users' configs
+  // stay forward-compatible; not consumed anywhere yet. Intercomm tool names
+  // are added to wakeAllowedTools at wake time (they differ per install channel).
   allowWake: external_exports.enum(["never", "ask", "auto"]).default("ask"),
+  wakeAllowedTools: external_exports.array(external_exports.string()).default(["Read", "Grep", "Glob"]),
+  // Active settings.
   stopHookMode: external_exports.enum(["notify", "act"]).default("notify"),
-  wakeAllowedTools: external_exports.array(external_exports.string()).default(["Read", "Grep", "Glob", "mcp__intercomm__reply", "mcp__intercomm__ack", "mcp__intercomm__check_inbox"]),
   rateLimit: external_exports.object({ messages: external_exports.number().int().positive(), perMinutes: external_exports.number().positive() }).default({ messages: 20, perMinutes: 5 }),
   maxUnreadPerInbox: external_exports.number().int().positive().default(50),
   maxThreadDepth: external_exports.number().int().positive().default(10),
   injectionBudget: external_exports.object({ maxMessages: external_exports.number().int().positive(), maxKB: external_exports.number().positive() }).default({ maxMessages: 5, maxKB: 8 }),
   retentionDays: external_exports.number().positive().default(14),
-  maxBodyKB: external_exports.number().positive().default(64),
-  logLevel: external_exports.enum(["debug", "info", "warn", "error"]).default("info")
+  maxBodyKB: external_exports.number().positive().default(64)
 });
 var cached = null;
 function loadConfig() {
   if (cached) return cached;
+  const defaults = ConfigSchema.parse({});
+  let raw = null;
   try {
-    const raw = JSON.parse(fs2.readFileSync(configPath(), "utf8"));
-    cached = ConfigSchema.parse(raw);
+    raw = JSON.parse(fs3.readFileSync(configPath(), "utf8"));
   } catch {
-    cached = ConfigSchema.parse({});
+    cached = defaults;
+    return cached;
   }
+  const whole = ConfigSchema.safeParse(raw);
+  if (whole.success) {
+    cached = whole.data;
+    return cached;
+  }
+  const salvaged = { ...defaults };
+  for (const [key, fieldSchema] of Object.entries(ConfigSchema.shape)) {
+    if (!(key in raw)) continue;
+    const res = fieldSchema.safeParse(raw[key]);
+    if (res.success) salvaged[key] = res.data;
+    else console.error(`[intercomm] config: ignoring invalid "${key}" (using default)`);
+  }
+  cached = ConfigSchema.parse(salvaged);
   return cached;
-}
-
-// src/platform/retry-fs.ts
-import fs3 from "fs";
-var RETRYABLE = /* @__PURE__ */ new Set(["EPERM", "EACCES", "EBUSY"]);
-var MAX_BUDGET_MS = 5e3;
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-function withRetrySync(op) {
-  const start = Date.now();
-  let delay = 10;
-  for (; ; ) {
-    try {
-      return op();
-    } catch (err) {
-      const code = err.code ?? "";
-      if (!RETRYABLE.has(code) || Date.now() - start > MAX_BUDGET_MS) throw err;
-      sleep(delay);
-      delay = Math.min(delay * 2, 100);
-    }
-  }
-}
-function renameSync(from, to) {
-  withRetrySync(() => fs3.renameSync(from, to));
-}
-function unlinkSync(file) {
-  withRetrySync(() => fs3.unlinkSync(file));
-}
-function writeFileAtomicSync(finalPath, content, tmpDir) {
-  const tmpName = `${finalPath.split(/[\\/]/).pop()}.${process.pid}.${Date.now()}.tmp`;
-  const tmpPath = `${tmpDir}/${tmpName}`;
-  fs3.writeFileSync(tmpPath, content, "utf8");
-  renameSync(tmpPath, finalPath);
 }
 
 // src/store/store.ts
@@ -4417,6 +4434,7 @@ var FlowControlError = class extends Error {
   code;
 };
 function ensureInbox(sessionId) {
+  fs4.mkdirSync(dataDir(), { recursive: true, mode: 448 });
   const dirs = inboxDirs(sessionId);
   for (const d of [dirs.tmp, dirs.new, dirs.cur, dirs.done]) fs4.mkdirSync(d, { recursive: true });
   return dirs;
@@ -4638,9 +4656,9 @@ function sendMessage(sender, input) {
     };
   }
   let threaddepth = 0;
-  let kind = "message";
+  let kind = input.kind ?? "message";
   if (input.replyTo) {
-    kind = "reply";
+    if (!input.kind) kind = "reply";
     const parent = readMessage(sender.sessionId, input.replyTo);
     threaddepth = (parent?.threaddepth ?? 0) + 1;
   }
@@ -4681,6 +4699,7 @@ function print(o) {
 function hookCommand(event) {
   return `node "${path4.join(distDir, "hook.js")}" ${event} #${HOOK_MARKER}`;
 }
+var UUID_RE2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 var HOOK_EVENTS = {
   SessionStart: "sessionstart",
   UserPromptSubmit: "userpromptsubmit",
@@ -4700,25 +4719,32 @@ function cmdSend() {
   const to = arg("--to");
   const subject = arg("--subject") ?? "(no subject)";
   const body = arg("--body");
-  if (!to || !body) {
-    print('Usage: cic send --to <name|sessionId|repo> --body "..." [--subject "..."] [--intent fyi|act|ask] [--from <sessionId>]');
+  const intent = arg("--intent") ?? "fyi";
+  const usage = 'Usage: cic send --to <name|sessionId|repo> --body "..." [--subject "..."] [--intent fyi|act|ask] [--from <sessionId>]';
+  if (!to || !body || !["fyi", "act", "ask"].includes(intent)) {
+    print(usage);
     process.exitCode = 2;
     return;
   }
   const fromSid = arg("--from") ?? process.env["CLAUDE_CODE_SESSION_ID"] ?? "00000000-0000-4000-8000-000000000000";
-  const result = sendMessage(senderIdentity(fromSid), {
-    to,
-    subject,
-    body,
-    intent: arg("--intent") ?? "fyi"
-  });
-  print(result);
-  if (!result.ok) process.exitCode = 1;
+  if (!UUID_RE2.test(fromSid)) {
+    print(`--from must be a session UUID. ${usage}`);
+    process.exitCode = 2;
+    return;
+  }
+  try {
+    const result = sendMessage(senderIdentity(fromSid), { to, subject, body, intent });
+    print(result);
+    if (!result.ok) process.exitCode = 1;
+  } catch (err) {
+    print(`Send failed: ${err.message}`);
+    process.exitCode = 1;
+  }
 }
 function cmdInbox() {
   const sid = arg("--session") ?? process.env["CLAUDE_CODE_SESSION_ID"];
-  if (!sid) {
-    print("Usage: cic inbox --session <sessionId>");
+  if (!sid || !UUID_RE2.test(sid)) {
+    print("Usage: cic inbox --session <sessionId (UUID)>");
     process.exitCode = 2;
     return;
   }
@@ -4770,10 +4796,11 @@ function cmdDoctor() {
     hooksInstalled = fs5.readFileSync(settings, "utf8").includes(HOOK_MARKER);
   } catch {
   }
-  checks.push(["hooks wired (settings.json or plugin)", true, hooksInstalled ? "settings.json (npx channel)" : "not in settings.json \u2014 fine if installed as plugin"]);
   loadConfig();
-  checks.push(["config loads", true, "defaults applied where missing"]);
   for (const [name, okc, detail] of checks) console.log(`${okc ? "\u2705" : "\u274C"} ${name} \u2014 ${detail}`);
+  console.log(
+    hooksInstalled ? "\u2139\uFE0F hooks: wired via settings.json (npx channel)" : "\u2139\uFE0F hooks: not in settings.json \u2014 expected when installed as a plugin (plugin hooks are managed by Claude Code)"
+  );
   console.log("\nLive sessions visible:");
   cmdSessions();
   if (checks.some(([, okc]) => !okc)) process.exitCode = 1;
@@ -4782,10 +4809,16 @@ function cmdInstall() {
   const settingsPath = path4.join(claudeHome(), "settings.json");
   let settings = {};
   if (fs5.existsSync(settingsPath)) {
+    try {
+      settings = JSON.parse(fs5.readFileSync(settingsPath, "utf8"));
+    } catch (err) {
+      console.error(`Cannot parse ${settingsPath} (${err.message}) \u2014 fix it and re-run. Nothing was changed.`);
+      process.exitCode = 1;
+      return;
+    }
     const backup = `${settingsPath}.bak-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
     fs5.copyFileSync(settingsPath, backup);
     console.log(`Backup: ${backup}`);
-    settings = JSON.parse(fs5.readFileSync(settingsPath, "utf8"));
   }
   settings.hooks = settings.hooks ?? {};
   for (const [event, sub] of Object.entries(HOOK_EVENTS)) {

@@ -12,7 +12,8 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `npx claude-inter-comm doctor`
+      label: Doctor output
+      description: "Run `npx github:<github-user>/claude-inter-comm doctor` (or `node <path-to-clone>/dist/cli.js doctor`) and paste the output."
       render: text
     validations:
       required: true

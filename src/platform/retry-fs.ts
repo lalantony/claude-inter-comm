@@ -5,6 +5,9 @@ const MAX_BUDGET_MS = 5000;
 
 function sleep(ms: number): void {
   // Synchronous backoff keeps the hook fast path simple; budgets are tiny.
+  // Trade-off accepted for the MCP server too: a pathological antivirus stall
+  // can block its event loop for up to the retry budget — rare, and preferable
+  // to duplicating every store operation in sync and async flavors.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
@@ -34,10 +37,6 @@ export function renameSync(from: string, to: string): void {
 
 export function unlinkSync(file: string): void {
   withRetrySync(() => fs.unlinkSync(file));
-}
-
-export function rmdirSync(dir: string): void {
-  withRetrySync(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
 }
 
 /** Atomic-visibility write: same-dir temp + rename (never across volumes). */

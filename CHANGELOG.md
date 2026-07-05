@@ -15,6 +15,8 @@ Initial release.
 - **Hook delivery ladder**: SessionStart (inject queued mail + `/clear` predecessor migration), UserPromptSubmit (inject), Stop (notify mode with 📨 notice / opt-in act mode with one-shot continuation), SessionEnd (registry hygiene).
 - **Flow control**: per-sender rate limit, unread cap, body cap, thread-depth loop breaker — structured errors to the sender.
 - **Plugin packaging** (`.claude-plugin/` + `plugin/`): MCP server, hooks, and the `intercomm` skill install with two commands, machine-wide.
-- **`cic` CLI**: `sessions`, `send`, `inbox`, `status`, `doctor`, `gc`, plus the secondary npx-channel `install`/`uninstall` (surgical settings.json merge with backup).
+- **`cic` CLI**: `sessions`, `send`, `inbox`, `status`, `doctor`, `gc`, plus a secondary source-install channel (`install`/`uninstall` with surgical settings.json merge and backup; not yet published to npm — run via `npx github:…`).
 - Windows-first platform layer: EPERM/EBUSY rename retries, PID liveness checks, canonical lowercase names, same-volume staging.
-- Test suite: 31 tests across unit / MCP in-memory integration / hook subprocess contract / cross-process concurrency.
+- Test suite: 32 tests across unit / MCP in-memory integration / hook subprocess contract / cross-process concurrency.
+
+[0.1.0]: https://github.com/<github-user>/claude-inter-comm/releases/tag/v0.1.0

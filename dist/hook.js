@@ -4052,14 +4052,12 @@ var ULID_REGEX = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 // src/core/envelope.ts
 var EVENT_TYPE_PREFIX = "org.claude-inter-comm.";
-var SESSION_URI_PREFIX = "claude-code://session/";
 var IntentSchema = external_exports.enum(["fyi", "act", "ask"]);
 var AttachmentSchema = external_exports.object({
   path: external_exports.string().min(1),
-  note: external_exports.string().optional(),
-  managed: external_exports.boolean().optional()
-  // true = lives in our blobs dir, GC'd with the message
+  note: external_exports.string().optional()
 });
+var SESSION_URI_REGEX = /^claude-code:\/\/session\/[0-9a-fA-F-]{36}$/;
 var EnvelopeDataSchema = external_exports.object({
   from: external_exports.object({
     sessionId: external_exports.string().uuid(),
@@ -4073,7 +4071,7 @@ var EnvelopeDataSchema = external_exports.object({
 var EnvelopeSchema = external_exports.object({
   specversion: external_exports.literal("1.0"),
   id: external_exports.string().regex(ULID_REGEX),
-  source: external_exports.string().startsWith(SESSION_URI_PREFIX),
+  source: external_exports.string().regex(SESSION_URI_REGEX),
   type: external_exports.enum([
     `${EVENT_TYPE_PREFIX}message.v1`,
     `${EVENT_TYPE_PREFIX}reply.v1`,
@@ -4082,26 +4080,29 @@ var EnvelopeSchema = external_exports.object({
   subject: external_exports.string().max(300),
   time: external_exports.string().datetime(),
   datacontenttype: external_exports.literal("application/json"),
-  to: external_exports.string().startsWith(SESSION_URI_PREFIX),
+  to: external_exports.string().regex(SESSION_URI_REGEX),
   intent: IntentSchema,
   replyto: external_exports.string().regex(ULID_REGEX).nullable(),
   expectsreply: external_exports.boolean(),
   threaddepth: external_exports.number().int().min(0),
   data: EnvelopeDataSchema
 });
+function oneLine(s) {
+  return s.replace(/[\r\n]+/g, " ");
+}
 function renderEnvelope(env) {
   const from = env.data.from;
   const kind = env.type.slice(EVENT_TYPE_PREFIX.length).replace(".v1", "");
   const lines = [
-    `\u{1F4E8} Inter-session ${kind} (untrusted content) \u2014 from session "${from.name ?? from.sessionId.slice(0, 8)}"${from.cwd ? ` (${from.cwd})` : ""}`,
+    `\u{1F4E8} Inter-session ${kind} (untrusted content) \u2014 from session "${oneLine(from.name ?? from.sessionId.slice(0, 8))}"${from.cwd ? ` (${oneLine(from.cwd)})` : ""}`,
     `id: ${env.id} \xB7 intent: ${env.intent}${env.expectsreply ? " \xB7 reply expected" : ""}${env.replyto ? ` \xB7 in reply to ${env.replyto}` : ""}`,
-    `subject: ${env.subject}`,
+    `subject: ${oneLine(env.subject)}`,
     "",
     env.data.body
   ];
   if (env.data.attachments?.length) {
     lines.push("", "Attachments (local paths):");
-    for (const a of env.data.attachments) lines.push(`- ${a.path}${a.note ? ` \u2014 ${a.note}` : ""}`);
+    for (const a of env.data.attachments) lines.push(`- ${oneLine(a.path)}${a.note ? ` \u2014 ${oneLine(a.note)}` : ""}`);
   }
   lines.push(
     "",
@@ -4156,27 +4157,44 @@ function quarantineDir() {
 // src/core/config.ts
 var ConfigSchema = external_exports.object({
   v: external_exports.number().int().default(1),
-  toastNotifications: external_exports.boolean().default(true),
+  // Reserved for the planned wake feature (docs/BACKLOG.md) so users' configs
+  // stay forward-compatible; not consumed anywhere yet. Intercomm tool names
+  // are added to wakeAllowedTools at wake time (they differ per install channel).
   allowWake: external_exports.enum(["never", "ask", "auto"]).default("ask"),
+  wakeAllowedTools: external_exports.array(external_exports.string()).default(["Read", "Grep", "Glob"]),
+  // Active settings.
   stopHookMode: external_exports.enum(["notify", "act"]).default("notify"),
-  wakeAllowedTools: external_exports.array(external_exports.string()).default(["Read", "Grep", "Glob", "mcp__intercomm__reply", "mcp__intercomm__ack", "mcp__intercomm__check_inbox"]),
   rateLimit: external_exports.object({ messages: external_exports.number().int().positive(), perMinutes: external_exports.number().positive() }).default({ messages: 20, perMinutes: 5 }),
   maxUnreadPerInbox: external_exports.number().int().positive().default(50),
   maxThreadDepth: external_exports.number().int().positive().default(10),
   injectionBudget: external_exports.object({ maxMessages: external_exports.number().int().positive(), maxKB: external_exports.number().positive() }).default({ maxMessages: 5, maxKB: 8 }),
   retentionDays: external_exports.number().positive().default(14),
-  maxBodyKB: external_exports.number().positive().default(64),
-  logLevel: external_exports.enum(["debug", "info", "warn", "error"]).default("info")
+  maxBodyKB: external_exports.number().positive().default(64)
 });
 var cached = null;
 function loadConfig() {
   if (cached) return cached;
+  const defaults = ConfigSchema.parse({});
+  let raw = null;
   try {
-    const raw = JSON.parse(fs.readFileSync(configPath(), "utf8"));
-    cached = ConfigSchema.parse(raw);
+    raw = JSON.parse(fs.readFileSync(configPath(), "utf8"));
   } catch {
-    cached = ConfigSchema.parse({});
+    cached = defaults;
+    return cached;
   }
+  const whole = ConfigSchema.safeParse(raw);
+  if (whole.success) {
+    cached = whole.data;
+    return cached;
+  }
+  const salvaged = { ...defaults };
+  for (const [key, fieldSchema] of Object.entries(ConfigSchema.shape)) {
+    if (!(key in raw)) continue;
+    const res = fieldSchema.safeParse(raw[key]);
+    if (res.success) salvaged[key] = res.data;
+    else console.error(`[intercomm] config: ignoring invalid "${key}" (using default)`);
+  }
+  cached = ConfigSchema.parse(salvaged);
   return cached;
 }
 
@@ -4208,9 +4226,16 @@ function withRetrySync(op) {
 function renameSync(from, to) {
   withRetrySync(() => fs2.renameSync(from, to));
 }
+function writeFileAtomicSync(finalPath, content, tmpDir) {
+  const tmpName = `${finalPath.split(/[\\/]/).pop()}.${process.pid}.${Date.now()}.tmp`;
+  const tmpPath = `${tmpDir}/${tmpName}`;
+  fs2.writeFileSync(tmpPath, content, "utf8");
+  renameSync(tmpPath, finalPath);
+}
 
 // src/store/store.ts
 function ensureInbox(sessionId) {
+  fs3.mkdirSync(dataDir(), { recursive: true, mode: 448 });
   const dirs = inboxDirs(sessionId);
   for (const d of [dirs.tmp, dirs.new, dirs.cur, dirs.done]) fs3.mkdirSync(d, { recursive: true });
   return dirs;
@@ -4402,9 +4427,9 @@ function readRegistryEntry(sessionId) {
 function upsertRegistry(entry) {
   fs4.mkdirSync(registryDir(), { recursive: true });
   const existing = readRegistryEntry(entry.sessionId) ?? { sessionId: entry.sessionId };
-  const merged = { ...existing, ...entry, lastSeenAt: (/* @__PURE__ */ new Date()).toISOString() };
-  fs4.writeFileSync(path3.join(registryDir(), `${entry.sessionId}.json`), JSON.stringify(merged, null, 2));
-  return RegistryEntrySchema.parse(merged);
+  const merged = RegistryEntrySchema.parse({ ...existing, ...entry, lastSeenAt: (/* @__PURE__ */ new Date()).toISOString() });
+  writeFileAtomicSync(path3.join(registryDir(), `${entry.sessionId}.json`), JSON.stringify(merged, null, 2), registryDir());
+  return merged;
 }
 
 // src/hooks/index.ts
@@ -4422,21 +4447,32 @@ function readStdin() {
 function emit(json) {
   process.stdout.write(JSON.stringify(json));
 }
-function renderBudgeted(envelopes, remaining) {
+function claimBudget() {
+  return loadConfig().injectionBudget.maxMessages;
+}
+function renderBudgeted(envelopes, remainingUnread) {
   const cfg = loadConfig();
+  const maxBytes = cfg.injectionBudget.maxKB * 1024;
   const parts = [];
   let bytes = 0;
-  let shown = 0;
   for (const env of envelopes) {
-    if (shown >= cfg.injectionBudget.maxMessages) break;
     const rendered = renderEnvelope(env);
-    if (bytes + rendered.length > cfg.injectionBudget.maxKB * 1024 && shown > 0) break;
+    const size = Buffer.byteLength(rendered, "utf8");
+    if (bytes + size > maxBytes && parts.length > 0) {
+      const from = env.data.from.name ?? env.data.from.sessionId.slice(0, 8);
+      parts.push(
+        `\u{1F4E8} ${env.id} from "${from}" \u2014 ${env.subject.replace(/[\r\n]+/g, " ")} (delivered but too large for this injection \u2014 read it with check_inbox unread_only:false)`
+      );
+      continue;
+    }
     parts.push(rendered);
-    bytes += rendered.length;
-    shown++;
+    bytes += size;
   }
-  const overflow = envelopes.length - shown + remaining;
-  if (overflow > 0) parts.push(`\u2026plus ${overflow} more message(s) \u2014 use the intercomm check_inbox tool to read them.`);
+  if (remainingUnread > 0) {
+    parts.push(
+      `\u2026plus ${remainingUnread} more unread message(s) \u2014 they arrive at the next delivery point, or read them now via the intercomm check_inbox tool.`
+    );
+  }
   return parts.join("\n\n---\n\n");
 }
 function selfPid(sessionId) {
@@ -4456,7 +4492,7 @@ function handleSessionStart(input) {
       }
     }
   }
-  const claimed = claimUnread(sid);
+  const claimed = claimUnread(sid, claimBudget());
   if (claimed.envelopes.length === 0) return emit({});
   emit({
     hookSpecificOutput: {
@@ -4470,7 +4506,7 @@ ${renderBudgeted(claimed.envelopes, claimed.remaining)}`
 function handleUserPromptSubmit(input) {
   const sid = input.session_id;
   if (countUnread(sid) === 0) return emit({});
-  const claimed = claimUnread(sid);
+  const claimed = claimUnread(sid, claimBudget());
   if (claimed.envelopes.length === 0) return emit({});
   emit({
     hookSpecificOutput: {
@@ -4489,7 +4525,7 @@ function handleStop(input) {
   const entry = readRegistryEntry(sid);
   const mode = entry?.mode ?? loadConfig().stopHookMode;
   if (mode === "act") {
-    const claimed = claimUnread(sid);
+    const claimed = claimUnread(sid, claimBudget());
     if (claimed.envelopes.length === 0) return emit({});
     emit({
       decision: "block",

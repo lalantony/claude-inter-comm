@@ -11,7 +11,7 @@ npm run build        # tsup → dist/{cli,mcp-server,hook}.js (single-file ESM b
 npm test             # vitest — must be green before and after your change
 ```
 
-Requirements: Node ≥ 20. Windows, macOS, and Linux are all first-class — **Windows most of all** (it's the platform every similar tool neglected; CI runs all three).
+Requirements: Node ≥ 20. CI runs Windows, macOS, and Linux; Windows gets extra care in review — it's the platform similar tools tend to neglect, and the reason this project exists in its current shape.
 
 Try your build against real sessions without installing anything:
 

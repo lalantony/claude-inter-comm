@@ -2,7 +2,7 @@
 
 ## E2E — full bidirectional message loop (2026-07-04, Windows 11, Claude Code v2.1.200)
 
-Real `claude` CLI, real plugin loaded via `--plugin-dir`, model `haiku`, three sessions in `%TEMP%` scratch project.
+Real `claude` CLI, real plugin loaded via `--plugin-dir`, model `haiku`, two sessions (each resumed once) in a `%TEMP%` scratch project.
 
 | Step | Action | Result |
 |---|---|---|

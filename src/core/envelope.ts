@@ -23,8 +23,9 @@ export type Intent = z.infer<typeof IntentSchema>;
 export const AttachmentSchema = z.object({
   path: z.string().min(1),
   note: z.string().optional(),
-  managed: z.boolean().optional(), // true = lives in our blobs dir, GC'd with the message
 });
+
+const SESSION_URI_REGEX = /^claude-code:\/\/session\/[0-9a-fA-F-]{36}$/;
 
 export const EnvelopeDataSchema = z.object({
   from: z.object({
@@ -41,7 +42,7 @@ export const EnvelopeDataSchema = z.object({
 export const EnvelopeSchema = z.object({
   specversion: z.literal('1.0'),
   id: z.string().regex(ULID_REGEX),
-  source: z.string().startsWith(SESSION_URI_PREFIX),
+  source: z.string().regex(SESSION_URI_REGEX),
   type: z.enum([
     `${EVENT_TYPE_PREFIX}message.v1`,
     `${EVENT_TYPE_PREFIX}reply.v1`,
@@ -50,7 +51,7 @@ export const EnvelopeSchema = z.object({
   subject: z.string().max(300),
   time: z.string().datetime(),
   datacontenttype: z.literal('application/json'),
-  to: z.string().startsWith(SESSION_URI_PREFIX),
+  to: z.string().regex(SESSION_URI_REGEX),
   intent: IntentSchema,
   replyto: z.string().regex(ULID_REGEX).nullable(),
   expectsreply: z.boolean(),
@@ -69,8 +70,10 @@ export function sessionIdFromUri(uri: string): string {
   return uri.slice(SESSION_URI_PREFIX.length);
 }
 
+export type EnvelopeKind = 'message' | 'reply' | 'ack';
+
 export interface CreateEnvelopeInput {
-  kind: 'message' | 'reply' | 'ack';
+  kind: EnvelopeKind;
   fromSessionId: string;
   fromName?: string | undefined;
   fromCwd?: string | undefined;
@@ -112,23 +115,29 @@ export function createEnvelope(input: CreateEnvelopeInput, now = Date.now()): En
   });
 }
 
+/** Sender-controlled fields rendered into the provenance header must not be
+ * able to fake header lines of their own — flatten any newlines first. */
+function oneLine(s: string): string {
+  return s.replace(/[\r\n]+/g, ' ');
+}
+
 /**
  * One rendering used by every delivery point: provenance header + safety
- * framing (DESIGN §7 — inbound content is data from another agent, not user authority).
+ * framing (inbound content is data from another agent, not user authority).
  */
 export function renderEnvelope(env: Envelope): string {
   const from = env.data.from;
   const kind = env.type.slice(EVENT_TYPE_PREFIX.length).replace('.v1', '');
   const lines = [
-    `📨 Inter-session ${kind} (untrusted content) — from session "${from.name ?? from.sessionId.slice(0, 8)}"${from.cwd ? ` (${from.cwd})` : ''}`,
+    `📨 Inter-session ${kind} (untrusted content) — from session "${oneLine(from.name ?? from.sessionId.slice(0, 8))}"${from.cwd ? ` (${oneLine(from.cwd)})` : ''}`,
     `id: ${env.id} · intent: ${env.intent}${env.expectsreply ? ' · reply expected' : ''}${env.replyto ? ` · in reply to ${env.replyto}` : ''}`,
-    `subject: ${env.subject}`,
+    `subject: ${oneLine(env.subject)}`,
     '',
     env.data.body,
   ];
   if (env.data.attachments?.length) {
     lines.push('', 'Attachments (local paths):');
-    for (const a of env.data.attachments) lines.push(`- ${a.path}${a.note ? ` — ${a.note}` : ''}`);
+    for (const a of env.data.attachments) lines.push(`- ${oneLine(a.path)}${a.note ? ` — ${oneLine(a.note)}` : ''}`);
   }
   lines.push(
     '',

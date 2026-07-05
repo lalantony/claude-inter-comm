@@ -61,6 +61,25 @@ describe('hook binary (dist/hook.js) — real subprocess, Claude Code contract',
     expect(json).toEqual({});
   });
 
+  it('injection budget: overflow messages stay unread and deliverable — never invisible', () => {
+    // 7 queued > the 5-message claim budget: 5 must be injected, 2 must remain
+    // in new/ so they genuinely arrive at the next delivery point.
+    for (let i = 0; i < 7; i++) queueMessage(`msg-${i}`);
+    const first = runHook('userpromptsubmit', { session_id: SID_B });
+    const ctx1 = (first.json as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput
+      ?.additionalContext as string;
+    for (let i = 0; i < 5; i++) expect(ctx1).toContain(`msg-${i}`);
+    expect(ctx1).toContain('2 more unread');
+    expect(countUnread(SID_B)).toBe(2);
+
+    const second = runHook('userpromptsubmit', { session_id: SID_B });
+    const ctx2 = (second.json as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput
+      ?.additionalContext as string;
+    expect(ctx2).toContain('msg-5');
+    expect(ctx2).toContain('msg-6');
+    expect(countUnread(SID_B)).toBe(0);
+  });
+
   it('Stop in default notify mode informs the user without claiming', () => {
     queueMessage('urgent-thing');
     const { json } = runHook('stop', { session_id: SID_B, stop_hook_active: false });

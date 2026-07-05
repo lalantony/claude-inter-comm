@@ -4,7 +4,7 @@
 
 `claude-inter-comm` is **local-only**. The trust boundary is the operating-system user account:
 
-- All state lives under `~/.claude/inter-comm/`, readable/writable only by processes running as the same OS user. Anyone who can write there can already modify `~/.claude/settings.json` — the tool adds **no new boundary** and **no network surface** (no listeners, no outbound connections, no telemetry).
+- All state lives under `~/.claude/inter-comm/`. The data root is created with `0700` permissions on POSIX systems (and additionally assumes a standard private home directory, as `~/.claude` itself does; on Windows, profile ACLs apply). Anyone who can write there can already modify `~/.claude/settings.json` — the tool adds **no new boundary** and **no network surface** (no listeners, no outbound connections, no telemetry).
 - Multi-user machines get one fully isolated bus per OS user.
 
 ## Built-in mitigations

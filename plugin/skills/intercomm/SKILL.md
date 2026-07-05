@@ -1,6 +1,6 @@
 ---
 name: intercomm
-description: Use when the user asks to send, relay, forward, or hand off information/instructions to another Claude Code session; check messages from other sessions ("check inbox", "any messages?"); list running sessions; or stand by for instructions from other sessions. Covers /sessions, /send-to, /inbox, /standby style requests.
+description: Use when the user asks to send, relay, forward, or hand off information/instructions to another Claude Code session; check messages from other sessions ("check inbox", "any messages?"); list running sessions; or stand by for instructions from other sessions. Covers requests like "list my sessions", "send this to the reviewer session", "check my inter-comm inbox", "stand by for instructions".
 allowed-tools: mcp__plugin_claude-inter-comm_intercomm__list_sessions, mcp__plugin_claude-inter-comm_intercomm__send_message, mcp__plugin_claude-inter-comm_intercomm__check_inbox, mcp__plugin_claude-inter-comm_intercomm__reply, mcp__plugin_claude-inter-comm_intercomm__ack, mcp__plugin_claude-inter-comm_intercomm__get_message_status, mcp__plugin_claude-inter-comm_intercomm__wait_for_message, mcp__plugin_claude-inter-comm_intercomm__register_session, mcp__intercomm__list_sessions, mcp__intercomm__send_message, mcp__intercomm__check_inbox, mcp__intercomm__reply, mcp__intercomm__ack, mcp__intercomm__get_message_status, mcp__intercomm__wait_for_message, mcp__intercomm__register_session
 ---
 

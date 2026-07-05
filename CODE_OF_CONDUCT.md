@@ -50,9 +50,11 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers via GitHub issues or the security contact
-in [SECURITY.md](SECURITY.md). All complaints will be reviewed and investigated
-promptly and fairly.
+reported **privately** to the project maintainer — use GitHub's private
+vulnerability-reporting channel on this repository (Security tab) or a direct
+message to the maintainer's GitHub profile; do not use public issues for
+conduct reports. All complaints will be reviewed and investigated promptly and
+fairly.
 
 ## Attribution
 

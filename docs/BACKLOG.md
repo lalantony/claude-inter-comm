@@ -29,13 +29,13 @@ Future features and open work, roughly ordered. Pick one up by opening an issue 
 ## Phase 3 — expansion (design-gated)
 
 - [ ] **Cross-tool adapters**: the CloudEvents envelope is tool-agnostic — adapters for Codex CLI / Gemini CLI / custom agents to join the same mailbox.
-- [ ] **Cross-machine relay — architecture decided, build gated on demand.** Claude Code supports remote MCP servers by URL (HTTP with OAuth 2.0/Bearer, SSE, and WebSocket — WS explicitly "suits remote MCP servers that push events to Claude unprompted"), so a hosted bus is *feasible* — but the right shape is **local-first with a sync bridge**, not "point every session at a cloud MCP server":
-  - The local maildir + hooks stay exactly as they are (delivery into a session is inherently local; hooks must stay <100 ms and offline-safe — they can never depend on a network call per turn).
-  - A per-machine bridge replicates envelopes between the local mailbox and a relay over outbound WSS. CloudEvents was chosen for exactly this — the envelope crosses machines unchanged; addressing extends the URI scheme (e.g. `claude-code://machine/<id>/session/<uuid>`).
-  - Remote long-polls fight Claude Code's 5-minute idle abort for remote tool calls (needs MCP progress notifications) — one more reason the bridge, not the session, should hold the cloud connection.
-  - **Step 1 is a self-hosted relay** (single Docker container; state on a host bind mount) for one person/team across their own machines — shared-token/mTLS auth, trust stays personal. SaaS multi-tenant comes only if self-host shows pull.
-  - **The hard part is the trust model, not the plumbing**: crossing machines breaks the same-OS-user boundary — needs authN/authZ (who may message whom), tenant isolation, transport encryption, and a much stricter prompt-injection posture (messages now arrive from other people; act-mode must be off across trust boundaries by default).
-  - Watch Anthropic first: cross-machine session sync is requested upstream ([#45358](https://github.com/anthropics/claude-code/issues/45358)) and Remote Control is adjacent — Claude-only cross-machine flow is the most sherlockable part; our durable value there is cross-tool + self-host.
+- [ ] **Cross-machine relay — architecture sketched, build gated on demand.** Claude Code supports remote MCP servers by URL (HTTP with OAuth 2.0/Bearer, SSE, and WebSocket — WS explicitly "suits remote MCP servers that push events to Claude unprompted"), so a hosted bus is feasible. The right shape is local-first with a sync bridge:
+  - The local maildir + hooks stay exactly as they are — delivery into a session is inherently local, and hooks must stay fast and offline-safe (no network call per turn).
+  - A per-machine bridge replicates envelopes between the local mailbox and a relay over outbound WSS. CloudEvents was chosen for exactly this: the envelope crosses machines unchanged, and addressing extends the URI scheme (e.g. `claude-code://machine/<id>/session/<uuid>`).
+  - Remote long-polls fight Claude Code's 5-minute idle abort for remote tool calls (needs MCP progress notifications) — one more reason the bridge, rather than the session, should hold the cloud connection.
+  - Step 1 is a self-hosted relay (single Docker container; state on a host bind mount) for one person/team across their own machines, with shared-token/mTLS auth. Multi-tenant hosting only if self-host shows pull.
+  - The hard part is the trust model: crossing machines breaks the same-OS-user boundary — authN/authZ (who may message whom), tenant isolation, transport encryption, and a much stricter prompt-injection posture (messages now arrive from other people; act-mode must default off across trust boundaries).
+  - Watch Anthropic first: Remote Control is adjacent and cross-machine needs keep appearing upstream (see [#24798](https://github.com/anthropics/claude-code/issues/24798) and its duplicates) — Claude-only cross-machine flow is the most sherlockable part; the durable value here is cross-tool + self-host.
 - [ ] **Stable agent identities** that outlive sessions (durable addresses), if users ask for them.
 
 ## Standing watch

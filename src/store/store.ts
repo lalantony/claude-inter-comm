@@ -24,7 +24,7 @@ import path from 'node:path';
 import { Envelope, EnvelopeSchema, sessionIdFromUri } from '../core/envelope.js';
 import { ulidTime, isUlid } from '../core/ulid.js';
 import { loadConfig } from '../core/config.js';
-import { auditLogPath, dataDir, inboxDirs, messagesDir, quarantineDir } from '../platform/paths.js';
+import { auditLogPath, dataDir, inboxDirs, quarantineDir } from '../platform/paths.js';
 import { renameSync, writeFileAtomicSync, unlinkSync } from '../platform/retry-fs.js';
 
 export type MessageState = 'queued' | 'delivered' | 'acked' | 'expired' | 'unknown';
@@ -48,6 +48,9 @@ export class FlowControlError extends Error {
 }
 
 function ensureInbox(sessionId: string) {
+  // 0o700 on the data root: the same-OS-user trust boundary shouldn't leak
+  // mail to other local users on systems with permissive home dirs (no-op on Windows).
+  fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
   const dirs = inboxDirs(sessionId);
   for (const d of [dirs.tmp, dirs.new, dirs.cur, dirs.done]) fs.mkdirSync(d, { recursive: true });
   return dirs;
@@ -314,7 +317,12 @@ export function migrateInbox(fromSessionId: string, toSessionId: string): number
   return moved;
 }
 
-/** TTL janitor (IMPLEMENTATION §4.5): expire done/ + stale unclaimed messages and empty stale inboxes. */
+/**
+ * TTL janitor: unlink messages older than retentionDays from every state dir
+ * (new/, cur/, done/), using the timestamp encoded in each ULID filename.
+ * Empty inbox directory trees are left in place — they are a few inodes and
+ * removing them would race concurrent writers.
+ */
 export function gc(now = Date.now()): number {
   const cfg = loadConfig();
   const cutoff = now - cfg.retentionDays * 86_400_000;

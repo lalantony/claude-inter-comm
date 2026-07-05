@@ -5,7 +5,7 @@
  * every entry point gets identical semantics and identical structured errors
  * (unresolved targets return candidates the model can show the user).
  */
-import { Attachment, createEnvelope, Envelope, Intent } from './envelope.js';
+import { Attachment, createEnvelope, Envelope, EnvelopeKind, Intent } from './envelope.js';
 import { deliverToInbox, FlowControlError, readMessage } from '../store/store.js';
 import { resolveTarget, ResolveErr, SessionInfo, liveSessions } from '../directory/directory.js';
 
@@ -24,6 +24,8 @@ export interface SendInput {
   expectsReply?: boolean;
   attachments?: Attachment[];
   replyTo?: string | null;
+  /** Defaults to 'reply' when replyTo is set, else 'message'; 'ack' for acknowledgements. */
+  kind?: EnvelopeKind;
 }
 
 export type SendResult =
@@ -65,9 +67,9 @@ export function sendMessage(sender: SenderIdentity, input: SendInput): SendResul
   }
 
   let threaddepth = 0;
-  let kind: 'message' | 'reply' = 'message';
+  let kind: EnvelopeKind = input.kind ?? 'message';
   if (input.replyTo) {
-    kind = 'reply';
+    if (!input.kind) kind = 'reply';
     const parent = readMessage(sender.sessionId, input.replyTo);
     threaddepth = (parent?.threaddepth ?? 0) + 1;
   }
