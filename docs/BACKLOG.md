@@ -20,6 +20,10 @@ Future features and open work, roughly ordered. Pick one up by opening an issue 
 - [ ] Submit to the community plugin marketplace (anthropics/claude-plugins-community).
 - [ ] MCP Inspector CLI smoke test against the packed tarball in CI (catches packaged-artifact stdio bugs).
 
+## Known issues (field-observed)
+
+- [ ] **Session identity can fork between Claude Code's registry and the live process.** Observed on a desktop-managed session after rename/reload: the native registry keeps the session's *old* id (with its display name), while the running process — and therefore our MCP server via `CLAUDE_CODE_SESSION_ID` — continues under a *new* id. Consequences today: the session appears in its own `list_sessions` (caller-exclusion misses), its outgoing mail loses name/cwd enrichment, and — the real risk — **mail addressed to it by name resolves to the old id's inbox, which the live process never reads**. Direct id-based replies are unaffected. Fix direction: reconcile identities by PID at server/hook startup (the registry entry and the env id share a process), merge them in the enrichment registry, and claim both inboxes — an extension of the ADR-12 continuity design to env-vs-registry divergence. Until then, resolution treats a same-PID registry entry as an alias of the live session.
+
 ## Validation tails
 
 - [ ] **S7 live check**: interactive `/clear` with queued unread mail — verify predecessor migration end-to-end (implemented + unit/subprocess-tested; not yet observed in a live interactive session).
