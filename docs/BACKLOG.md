@@ -5,7 +5,7 @@ Future features and open work, roughly ordered. Pick one up by opening an issue 
 ## Phase 2 — push & polish
 
 - [ ] **Idle-session push**: deliver into a fully idle session with no user input. Two candidate mechanisms to spike and compare: Claude Code **channels** (`claude/channel` MCP capability — official, but research-preview and launch-flag-gated for custom servers) vs the **Monitor/background-task** technique. Decision doc + implementation.
-- [ ] **OS toast notifications** on new mail (Windows: PowerShell 5.1 WinRT toast; macOS: `osascript` — note Sequoia permission caveat; Linux: `notify-send`). Best-effort, never blocks the write path. Design: archive/IMPLEMENTATION.md §4.6.
+- [ ] **OS toast notifications** on new mail (Windows: PowerShell 5.1 WinRT toast — not `pwsh`, which lacks WinRT projection; macOS: `osascript` — note Sequoia silently drops it without terminal notification permission; Linux: `notify-send` when a session bus exists). Feature-detect once, spawn detached, any failure is a silent no-op — never blocks or delays the mailbox write.
 - [ ] **`FileChanged` mid-turn delivery**: SessionStart declares `watchPaths` on the inbox so mail arriving *during* a long turn is injected without waiting for the turn boundary.
 - [ ] **Wake delivery** (`deliver: "wake"`): headless `claude -p --resume` turn for offline targets, in a restricted tool profile (read-only + reply/ack). The config plumbing (`allowWake`, `wakeAllowedTools`) exists; the spawn path needs building + the concurrent-resume race spike (S2).
 - [ ] **Broadcast / group addressing** ("all sessions in repo X") with fan-out flow control.

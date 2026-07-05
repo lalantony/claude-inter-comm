@@ -53,7 +53,7 @@ Sending writes an immutable [CloudEvents 1.0](https://cloudevents.io/) envelope 
 
 Safety is designed in: incoming messages are rendered as *untrusted content from another agent* (the receiving session confirms with its user before destructive actions and never auto-acts unless that session opted into standby), and rate limits + inbox caps + a thread-depth loop-breaker bound agent-to-agent feedback.
 
-**Full picture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · roadmap: [docs/BACKLOG.md](docs/BACKLOG.md) · test evidence: [docs/validation.md](docs/validation.md) · design provenance: [docs/archive](docs/archive/)
+**Full picture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · roadmap: [docs/BACKLOG.md](docs/BACKLOG.md) · test evidence: [docs/validation.md](docs/validation.md)
 
 ## Scope & limitations
 

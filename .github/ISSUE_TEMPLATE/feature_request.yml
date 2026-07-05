@@ -13,7 +13,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Check docs/BACKLOG.md and docs/archive/ first — it may already be planned or have design evidence.
+      description: Check docs/BACKLOG.md first — it may already be planned.
   - type: textarea
     id: alternatives
     attributes:

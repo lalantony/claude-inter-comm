@@ -23,7 +23,7 @@ claude --plugin-dir . -p "list the intercomm tools you have"
 
 1. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the container diagram, delivery ladder, and the ADR table.
 2. Skim `src/store/store.ts` (the maildir — everything else is thin) and `src/hooks/index.ts` (the delivery ladder).
-3. The design-phase archive ([docs/archive](docs/archive/)) holds the full rationale and rejected alternatives — check it before proposing a redesign; your idea may have evidence for or against it already.
+3. The condensed ADR table at the bottom of ARCHITECTURE.md records the load-bearing decisions and why — check it before proposing a redesign, and open an issue to discuss revisiting one.
 
 ## Ground rules (the short list)
 

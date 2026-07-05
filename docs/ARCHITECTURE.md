@@ -1,6 +1,6 @@
 # Architecture
 
-How `claude-inter-comm` works, in the depth a contributor needs. History and rejected alternatives live in [docs/archive](archive/).
+How `claude-inter-comm` works, in the depth a contributor needs. Every claim here describes shipped behavior (v0.1.0); future work lives in [BACKLOG.md](BACKLOG.md).
 
 ## The idea in one paragraph
 
@@ -62,12 +62,14 @@ stateDiagram-v2
     [*] --> tmp : send_message writes file
     tmp --> new : atomic rename — durable, visible
     new --> cur : claimed (hook injection / check_inbox / wait_for_message)
+    new --> done : ack (acknowledged without being claimed first)
     cur --> done : ack
-    cur --> done : expired (retentionDays)
-    done --> [*] : GC
+    new --> [*] : GC after retentionDays
+    cur --> [*] : GC after retentionDays
+    done --> [*] : GC after retentionDays
 ```
 
-The atomic `new/ → cur/` rename is also the **exactly-once guarantee**: several handlers can race for the same message; whoever wins the rename delivers it, the losers see an empty directory. A crash after rename leaves the message in `cur/` — visible via `check_inbox`, never lost.
+The atomic `new/ → cur/` rename is also the **exactly-once guarantee**: several handlers can race for the same message; whoever wins the rename delivers it, the losers see an empty directory. A crash after rename leaves the message in `cur/` — visible via `check_inbox` (`unread_only: false`), never lost. Expiry is a deletion, not a state: the janitor (`gc`, run opportunistically on sends and via `cic gc`) unlinks messages older than `retentionDays` from every state directory, using the timestamp encoded in each ULID filename.
 
 ## Components → source map
 
@@ -102,7 +104,7 @@ Messages are [CloudEvents 1.0](https://cloudevents.io/) JSON with documented ext
 |---|---|
 | starting / resuming | `SessionStart` hook injects unread mail as context (this also covers *offline* targets — mail queues durably until they resume) |
 | mid-conversation, user types | `UserPromptSubmit` hook injects alongside the prompt |
-| finishing a turn | `Stop` hook: **notify** mode (default) shows the user a 📨 notice and leaves the model undisturbed; **act** mode blocks the stop so the model handles the message immediately (one-shot, guarded by `stop_hook_active`) |
+| finishing a turn | `Stop` hook: **notify** mode (default) shows the user a 📨 notice and leaves the model undisturbed (the notice is not repeated for mail already announced); **act** mode blocks the stop so the model handles the message immediately (one-shot, guarded by `stop_hook_active`) |
 | in standby (`wait_for_message`) | long-poll tool returns the moment mail lands (fs-watch + 2 s rescan); calling it flips the session to act mode — standing by *is* the user's consent |
 
 Two product rules encode the trust model:
@@ -112,7 +114,9 @@ Two product rules encode the trust model:
 
 ## Flow control (all enforced at write time, structured errors to the sender)
 
-Per-sender rate limit (default 20 msgs / 5 min), unread cap per inbox (50), body cap (64 KB), `threaddepth` loop breaker (10). Computed from the mailbox itself — the ULID in each filename carries its send time, so no extra state is needed.
+Rate limit per **sender→recipient pair** (default 20 msgs / 5 min), unread cap per inbox (50), body cap (64 KB), `threaddepth` loop breaker (replies deeper than 10 are rejected). Computed from the mailbox itself — the ULID in each filename carries its send time, so no extra state is needed.
+
+On the receiving side there is also an **injection budget**: each hook injection carries at most 5 envelopes / 8 KB; anything beyond that is summarized with a pointer to `check_inbox`, so a full inbox can never flood the receiving session's context window. All limits are user-configurable in `~/.claude/inter-comm/config.json`.
 
 ## Session identity & continuity
 
@@ -141,10 +145,10 @@ Trust boundary = the OS user account (same as `~/.claude` itself). No network li
 | 3 | **stdio MCP** per session | Auto lifecycle; exempt from remote idle timeouts → `wait_for_message` can block indefinitely |
 | 4 | Reuse Claude Code's **native session registry** for discovery | It already exists, has names + live status; we only enrich it |
 | 5 | **Hooks** as delivery; no tmux/PTY injection | Documented API, Windows-native, structured |
-| 8 | **CloudEvents + JSON Schema + ULID + A2A vocabulary** | Standard at every layer → contributors and bridges get a stable contract |
-| 11 | Machine-wide (user-scope) install | A bus is only useful if every session is on it |
-| 12 | Mailboxes keyed by immutable sessionId; names are routing-only | `/clear`/rename churn can't strand mail |
-| 13 | **Notify-don't-hijack** default | The human owning a session outranks any incoming message |
-| 14 | Wake path runs with a restricted tool profile | Unattended turns must not mutate by default |
+| 6 | **CloudEvents + JSON Schema + ULID + A2A vocabulary** | Standard at every layer → contributors and bridges get a stable contract |
+| 7 | Machine-wide (user-scope) install | A bus is only useful if every session is on it |
+| 8 | Mailboxes keyed by immutable sessionId; names are routing-only | `/clear`/rename churn can't strand mail |
+| 9 | **Notify-don't-hijack** default | The human owning a session outranks any incoming message |
+| 10 | *(planned — [backlog](BACKLOG.md))* Wake delivery for offline targets runs with a restricted tool profile | Unattended turns must not mutate by default; config keys (`allowWake`, `wakeAllowedTools`) are already reserved |
 
-Full ADRs with alternatives and evidence: [archive/DESIGN.md](archive/DESIGN.md).
+This table is the canonical decision log; proposals to revisit a decision belong in an issue.
