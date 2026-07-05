@@ -19,4 +19,4 @@ Initial release.
 - Windows-first platform layer: EPERM/EBUSY rename retries, PID liveness checks, canonical lowercase names, same-volume staging.
 - Test suite: 32 tests across unit / MCP in-memory integration / hook subprocess contract / cross-process concurrency.
 
-[0.1.0]: https://github.com/<github-user>/claude-inter-comm/releases/tag/v0.1.0
+[0.1.0]: https://github.com/lalantony/claude-inter-comm/releases/tag/v0.1.0

@@ -5,7 +5,7 @@ Thanks for helping build the inter-session bus. This guide gets you productive i
 ## Dev setup
 
 ```bash
-git clone https://github.com/<github-user>/claude-inter-comm && cd claude-inter-comm
+git clone https://github.com/lalantony/claude-inter-comm && cd claude-inter-comm
 npm install
 npm run build        # tsup → dist/{cli,mcp-server,hook}.js (single-file ESM bundles)
 npm test             # vitest — must be green before and after your change

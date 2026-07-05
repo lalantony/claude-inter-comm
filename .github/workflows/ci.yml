@@ -32,8 +32,10 @@ jobs:
       - run: npm run build
       # dist/ is committed (git-based plugin installs run it as-is) — fail if
       # a PR changed src/ without rebuilding, so shipped bundles can't drift.
+      # core.fileMode=false: compare content only (tsup marks shebang'd output
+      # executable on Linux; Windows contributors commit mode 644 — either is fine).
       - if: matrix.os == 'ubuntu-latest' && matrix.node == 22
-        run: git diff --exit-code dist/
+        run: git -c core.fileMode=false diff --exit-code dist/
       - run: npm test
 
   plugin-validate:

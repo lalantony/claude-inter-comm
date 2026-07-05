@@ -21825,10 +21825,10 @@ var package_default = {
   author: "Lal Antony",
   repository: {
     type: "git",
-    url: "git+https://github.com/<github-user>/claude-inter-comm.git"
+    url: "git+https://github.com/lalantony/claude-inter-comm.git"
   },
-  bugs: "https://github.com/<github-user>/claude-inter-comm/issues",
-  homepage: "https://github.com/<github-user>/claude-inter-comm#readme",
+  bugs: "https://github.com/lalantony/claude-inter-comm/issues",
+  homepage: "https://github.com/lalantony/claude-inter-comm#readme",
   engines: {
     node: ">=20"
   },

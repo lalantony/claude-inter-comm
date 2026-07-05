@@ -17,7 +17,7 @@ you, in session A (repo 1):            session B (repo 2), moments later:
 > Prerequisite: **Node.js ≥ 20** (`node --version`) and Claude Code ≥ 2.1.163
 
 ```bash
-claude plugin marketplace add <github-user>/claude-inter-comm
+claude plugin marketplace add lalantony/claude-inter-comm
 claude plugin install claude-inter-comm@claude-inter-comm   # plugin@marketplace (both are named claude-inter-comm)
 ```
 
@@ -27,7 +27,7 @@ That's it — the plugin installs at user scope, so **every session in every pro
 <summary>Installing from a local clone</summary>
 
 ```bash
-git clone https://github.com/<github-user>/claude-inter-comm && cd claude-inter-comm
+git clone https://github.com/lalantony/claude-inter-comm && cd claude-inter-comm
 npm install && npm run build
 claude plugin marketplace add .
 claude plugin install claude-inter-comm@claude-inter-comm
@@ -45,7 +45,7 @@ Name your sessions so they're easy to target (`claude -n reviewer`, or `/rename`
 | *"Check my inter-comm inbox."* | Reads mail — though usually you won't need to ask: mail is injected automatically at the next session start or prompt, and a 📨 notice appears when a turn ends with mail waiting |
 | *"Stand by for instructions from other sessions."* | Turns the session into a worker that handles incoming requests in near-real-time |
 
-CLI escape hatch (runs straight from the repo — not yet on npm): `npx github:<github-user>/claude-inter-comm doctor` (also `sessions`, `send`, `inbox`, `status`, `gc`).
+CLI escape hatch (runs straight from the repo — not yet on npm): `npx github:lalantony/claude-inter-comm doctor` (also `sessions`, `send`, `inbox`, `status`, `gc`).
 
 ## How it works (30 seconds)
 

@@ -13,7 +13,7 @@ body:
     id: doctor
     attributes:
       label: Doctor output
-      description: "Run `npx github:<github-user>/claude-inter-comm doctor` (or `node <path-to-clone>/dist/cli.js doctor`) and paste the output."
+      description: "Run `npx github:lalantony/claude-inter-comm doctor` (or `node <path-to-clone>/dist/cli.js doctor`) and paste the output."
       render: text
     validations:
       required: true
