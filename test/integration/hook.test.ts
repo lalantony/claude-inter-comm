@@ -31,16 +31,19 @@ function runHook(
   }
 }
 
-function queueMessage(subject = 'hello', intent: 'fyi' | 'act' | 'ask' = 'act') {
-  const env = createEnvelope({
-    kind: 'message',
-    fromSessionId: SID_A,
-    fromName: 'sender-session',
-    toSessionId: SID_B,
-    subject,
-    body: 'do the thing',
-    intent,
-  });
+function queueMessage(subject = 'hello', intent: 'fyi' | 'act' | 'ask' = 'act', at?: number) {
+  const env = createEnvelope(
+    {
+      kind: 'message',
+      fromSessionId: SID_A,
+      fromName: 'sender-session',
+      toSessionId: SID_B,
+      subject,
+      body: 'do the thing',
+      intent,
+    },
+    at,
+  );
   deliverToInbox(env);
   return env;
 }
@@ -64,7 +67,10 @@ describe('hook binary (dist/hook.js) — real subprocess, Claude Code contract',
   it('injection budget: overflow messages stay unread and deliverable — never invisible', () => {
     // 7 queued > the 5-message claim budget: 5 must be injected, 2 must remain
     // in new/ so they genuinely arrive at the next delivery point.
-    for (let i = 0; i < 7; i++) queueMessage(`msg-${i}`);
+    // Distinct timestamps: ULID order is chronological only to ms granularity,
+    // so same-ms sends would make "which 5 go first" nondeterministic (CI flake).
+    const base = Date.now();
+    for (let i = 0; i < 7; i++) queueMessage(`msg-${i}`, 'act', base + i * 10);
     const first = runHook('userpromptsubmit', { session_id: SID_B });
     const ctx1 = (first.json as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput
       ?.additionalContext as string;
