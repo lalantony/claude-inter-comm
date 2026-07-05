@@ -4,6 +4,7 @@
   "description": "Local message bus between Claude Code sessions on one machine — discover running sessions, send structured messages, receive with push-style delivery. Windows-first, no daemon.",
   "type": "module",
   "license": "MIT",
+  "author": "Lal Antony",
   "engines": {
     "node": ">=20"
   },

@@ -1,6 +1,6 @@
 {
   "name": "claude-inter-comm",
-  "owner": { "name": "claude-inter-comm contributors" },
+  "owner": { "name": "Lal Antony" },
   "plugins": [
     {
       "name": "claude-inter-comm",
