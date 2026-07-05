@@ -2,15 +2,7 @@
 
 **Message bus between Claude Code sessions on one machine.** Discover your running sessions, hand off summaries and instructions between them, receive with push-style delivery. No daemon, no ports, Windows-first, MIT.
 
-```text
-you, in session A (repo 1):            session B (repo 2), moments later:
-                                    ┌──────────────────────────────────────┐
-"Send reviewer a summary of the     │ 📨 from "session-a" — intent: act    │
- auth fix and ask it to run the ──► │ Summary of auth fix… please run the  │
- integration tests"                 │ integration tests and report back.   │
-                                    └──────────────────────────────────────┘
-                                        …B runs the tests, replies to A
-```
+![Demo: one session hands off work to another, which runs the tests and replies — then the three delivery modes](https://raw.githubusercontent.com/lalantony/claude-inter-comm/main/docs/assets/intercomm-demo.gif)
 
 ## Install (once per machine)
 
